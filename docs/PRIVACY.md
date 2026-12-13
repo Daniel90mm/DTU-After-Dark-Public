@@ -1,6 +1,6 @@
 # Privacy Policy - DTU After Dark
 
-**Last updated:** July 16, 2026
+**Last updated:** December 13, 2026
 
 ## Security and Privacy Audit (March 26, 2026)
 
