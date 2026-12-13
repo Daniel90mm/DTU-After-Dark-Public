@@ -18,6 +18,8 @@
     var STORAGE_KEY = 'dtuAfterDarkExamScheduleV1';
     // Read by CampusNet Grades (darkmode.campusnet-gpa.js) to name exams past DTU's grading deadline with no grade yet.
     var GRADING_WATCH_KEY = 'dtuExamGradingWatchV1';
+    // The plan snapshot kurser.dtu.dk compares a course against (see savePlanSnapshot).
+    var PLAN_STORAGE_KEY = 'dtuAfterDarkPlanV1';
     var _lastGradingWatch = null;
     var EXAM_TABLE_URL = 'https://student.dtu.dk/en/exam/exam-dates';
     var STYLE_ID = 'dtu-exam-schedule-style';
@@ -215,6 +217,34 @@
             });
         });
         return out;
+    }
+
+    // The plan kurser.dtu.dk compares a course against: the planned courses with their
+    // period and the basket courses with their slot text, read from the planner page
+    // itself. Saved on every planner visit that parses, written only when it changes.
+    // A basket box that is not there yet leaves the last snapshot alone instead of
+    // recording an empty basket for a page still loading.
+    var _lastPlanText = null;
+
+    function savePlanSnapshot(tables) {
+        var basket = basketCourses();
+        if (!basket) return;
+        var planned = [];
+        (tables || []).forEach(function (t) {
+            plannedCourses(t.table).forEach(function (c) {
+                if (isCustom(c.code)) return;
+                planned.push({ code: c.code, name: c.name, season: t.period.season, year: t.period.year, month: c.month || null });
+            });
+        });
+        var snapshot = getCore().buildPlanSnapshot(planned, basket);
+        var text = JSON.stringify(snapshot);
+        if (text === _lastPlanText) return;
+        var set = dep('storageLocalSet');
+        if (!set) return;
+        _lastPlanText = text;
+        var items = {};
+        items[PLAN_STORAGE_KEY] = snapshot;
+        set(items);
     }
 
     // ===== Formatting =====
@@ -984,6 +1014,7 @@
 
     function openPanel(button) {
         closePanel();
+        globalThis.DTUAfterDarkDom.markNewLabelSeen(EXAM_SCHEDULE_NEW_KEY);
         ensureStyles(STYLE_ID, scheduleStyles.CSS);
         var backdrop = el('div', 'dtu-es-backdrop');
         backdrop.addEventListener('mousedown', function (e) { e.preventDefault(); closePanel(); });
@@ -998,7 +1029,10 @@
         button.setAttribute('aria-expanded', 'true');
         var state = { button: button, pop: pop, backdrop: backdrop, groups: [], names: {}, resolved: {}, store: {}, editing: null, open: null, activeKey: null, ready: false, ects: {}, exportKeys: {}, exportOpen: false, shownKeys: [], basket: null, workload: {}, loadCells: {} };
         renderShell(state);
-        state.onKey = function (e) { if (e.key === 'Escape') { e.stopPropagation(); closePanel(); } };
+        state.onKey = function (e) {
+            if (e.key === 'Escape') { e.stopPropagation(); closePanel(); return; }
+            globalThis.DTUAfterDarkDom.keepTabInside(pop, e);
+        };
         document.addEventListener('keydown', state.onKey, true);
         _state = state;
         try { pop.focus({ preventScroll: true }); } catch (e0) { }
@@ -1007,6 +1041,8 @@
     }
 
     // ===== Buttons =====
+
+    var EXAM_SCHEDULE_NEW_KEY = 'dtuAfterDarkExamScheduleOpened'; // New label until first opened
 
     function calendarIcon() {
         var ns = 'http://www.w3.org/2000/svg';
@@ -1030,6 +1066,8 @@
         button.type = 'button';
         button.appendChild(calendarIcon());
         button.appendChild(el('span', null, 'Exam schedule'));
+        var isNew = globalThis.DTUAfterDarkDom.newLabel(EXAM_SCHEDULE_NEW_KEY, true);
+        if (isNew) button.appendChild(isNew);
         button.setAttribute('data-dtu-exam-schedule', 'plan');
         button.setAttribute('aria-expanded', 'false');
         button.setAttribute('aria-haspopup', 'dialog');
@@ -1088,6 +1126,7 @@
         }
         var tables = plannerPeriodTables();
         if (!tables.length || _inserting) return;
+        savePlanSnapshot(tables);
         if (document.querySelector('[data-dtu-exam-schedule]')) return;
         _inserting = true;
         function addButton() {
@@ -1137,7 +1176,8 @@
         globalThis.DTUAfterDarkExamSchedule = {
             insertStudyplanExamScheduleButtons: insertStudyplanExamScheduleButtons,
             removeStudyplanExamSchedule: removeStudyplanExamSchedule,
-            loadExamTable: loadExamTable
+            loadExamTable: loadExamTable,
+            savePlanSnapshot: savePlanSnapshot
         };
     } catch (eExamSchedule) { }
 })();

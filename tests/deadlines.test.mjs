@@ -849,7 +849,7 @@ function findButton(node) {
     return null;
 }
 
-test('the exchange deadline is read from the date most partner universities give', () => {
+test('the exchange deadline is read from the date most partner universities give, plus other dates 3 or more give', () => {
     const parser = loadBackgroundParser();
     const uni = (text) => ({ PeriodOfStay: text });
     const groups = JSON.parse(JSON.stringify(parser.parseExchangeDeadlineGroups([
@@ -862,6 +862,11 @@ test('the exchange deadline is read from the date most partner universities give
         heading: 'Exchange Fall 2027',
         items: [{ label: 'Application', startIso: '2026-12-01', startTs: utc('2026-12-01'), endIso: null, endTs: null, raw: 'Exchange application deadline for Fall 2027' }]
     }]);
+    // Beyond Borders 11 Dec 2026: dec 01 at most universities, feb 01 at some.
+    const dec = "<span class='deadline'>dec 01, 2026</span> for Fall 2027";
+    const feb = "<span class='deadline'>feb 01, 2027</span> for Fall 2027";
+    const two = JSON.parse(JSON.stringify(parser.parseExchangeDeadlineGroups([dec, dec, dec, dec, feb, feb, feb].map(uni))));
+    assert.deepEqual(two[0].items.map((i) => [i.label, i.startIso]), [['Application', '2026-12-01'], ['Application, 3 universities', '2027-02-01']]);
     assert.deepEqual(JSON.parse(JSON.stringify(parser.parseExchangeDeadlineGroups([uni('no deadline listed')]))), []);
 });
 
@@ -918,6 +923,13 @@ test('after the exchange deadline the widget says when the next one is, or that 
     assert.doesNotMatch(render(passed, '2026-11-23'), /no upcoming exchange deadline|Next exchange deadline/);
     const later = { ok: true, groups: [{ heading: 'Exchange Fall 2028', items: [deadlineItem({ label: 'Application', start: '2027-12-01' })] }] };
     assert.match(render(later, '2026-12-02'), /Next exchange deadline: 1 Dec 2027 \(Exchange Fall 2028\)/);
+    const split = { ok: true, groups: [{ heading: 'Exchange Fall 2027', items: [deadlineItem({ label: 'Application', start: '2026-12-01' }), deadlineItem({ label: 'Application, 33 universities', start: '2027-02-01' })] }] };
+    // A later date still to come draws the lane instead of the "no upcoming" line.
+    const shown = render(split, '2026-12-11');
+    assert.match(shown, /Application, 33 universities[\s\S]*1 Feb 2027/);
+    assert.doesNotMatch(shown, /no upcoming exchange deadline/);
+    assert.match(shown, /Deadlines differ per partner university: check yours on Beyond Borders/);
+    assert.match(render(passed, '2026-12-02'), /check yours on Beyond Borders/);
 });
 
 test('Add to calendar: a window becomes an "opens" and a "closes" day, a single date one day, all within 12 months', () => {

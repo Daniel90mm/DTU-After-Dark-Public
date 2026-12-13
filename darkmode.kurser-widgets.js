@@ -176,8 +176,18 @@
         '.dtu-cw-title{font-size:15px;font-weight:700;color:var(--dtu-cw-ink)!important}',
         '.dtu-cw-meta{font-size:13px;color:var(--dtu-cw-muted)!important;text-align:right;min-width:0}',
         '.dtu-cw-status{font-size:13px;color:var(--dtu-cw-muted)!important;line-height:1.45}',
-        '.dtu-cw-col .dtu-skel-block{gap:18px}',
-        '.dtu-cw-col .dtu-skel-line.dtu-cw-skel-chart{gap:12px;height:104px}',
+        // Skeleton lines take the height of the part they stand for, so the real column
+        // replaces them without moving the page (layout shift, 2026-12-02): block gap as the
+        // column gap, chips 48px + border, hero = .dtu-cw-big, chart = .dtu-cw-chart,
+        // evaluation rows and axis share the 203px of .dtu-cw-rows (5 rows of 26, axis 17,
+        // gaps 8, padding 6 and 10) less the 5 block gaps between them, foot = .dtu-cw-foot.
+        '.dtu-cw-col .dtu-skel-block{gap:16px}',
+        // The one-term note stands where the term chips would, at their height.
+        '.dtu-cw-status.dtu-cw-first-exam{min-height:50px;display:flex;align-items:center}',
+        '.dtu-cw-col .dtu-skel-line.dtu-cw-skel-chart{gap:12px;height:176px}',
+        '.dtu-cw-col .dtu-skel-line.dtu-cw-skel-row{height:21px}',
+        '.dtu-cw-col .dtu-skel-line.dtu-cw-skel-axis{height:18px}',
+        '.dtu-cw-col .dtu-skel-line.dtu-cw-skel-foot{height:37px;padding-top:12px;border-top:1px solid var(--dtu-cw-hair)}',
         '.dtu-cw-empty{display:flex;flex-direction:column;gap:4px;max-width:420px}',
         '.dtu-cw-empty-lead{font-size:14px;color:var(--dtu-cw-ink)!important}',
         '.dtu-cw-chips{display:flex;flex-wrap:wrap;gap:8px}',
@@ -191,10 +201,10 @@
         '.dtu-cw-chip-sub{font-size:12px;color:var(--dtu-cw-muted)!important;white-space:nowrap}',
         '.dtu-cw-col button:focus-visible,.dtu-cw-col a:focus-visible{outline:2px solid var(--dtu-cw-ink)!important;outline-offset:2px}',
         '.dtu-cw-hero{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:10px;row-gap:4px}',
-        '.dtu-cw-big{font-size:42px;font-weight:600;line-height:1;color:var(--dtu-cw-ink)!important;letter-spacing:0}',
+        '.dtu-cw-big{font-variant-numeric:tabular-nums;font-size:42px;font-weight:600;line-height:1;color:var(--dtu-cw-ink)!important;letter-spacing:0}',
         '.dtu-cw-unit{color:var(--dtu-cw-muted)!important}',
         '.dtu-cw-side{margin-left:auto;font-size:14px;color:var(--dtu-cw-muted)!important}',
-        '.dtu-cw-side b{font-size:20px;font-weight:600;color:var(--dtu-cw-ink)!important}',
+        '.dtu-cw-side b{font-variant-numeric:tabular-nums;font-size:20px;font-weight:600;color:var(--dtu-cw-ink)!important}',
         '.dtu-cw-chart{display:flex;flex-direction:column;gap:6px;height:176px;justify-content:flex-end}',
         '.dtu-cw-bars,.dtu-cw-labels,.dtu-cw-brackets{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}',
         '.dtu-cw-bars{align-items:end;border-bottom:1px solid var(--dtu-cw-faint)}',
@@ -361,16 +371,16 @@
         function grow(height) { return ['', height, 'dtu-skel-grow']; }
         if (kind === 'grades') {
             return skel.block('Loading exam results', [
-                [['92px', '44px'], ['92px', '44px'], ['92px', '44px'], ['92px', '44px']],
-                { className: 'dtu-skel-end', bars: [['140px', '38px'], ['52px', '14px']] },
-                { className: 'dtu-skel-end dtu-cw-skel-chart', bars: [20, 96, 96, 96, 96, 72, 8].map(function (h) { return grow(h + 'px'); }) },
-                [grow('12px')],
-                [['62%', '12px']]
+                [['92px', '50px'], ['92px', '50px'], ['92px', '50px'], ['92px', '50px']],
+                { className: 'dtu-skel-end', bars: [['140px', '42px'], ['52px', '14px']] },
+                { className: 'dtu-skel-end dtu-cw-skel-chart', bars: [28, 140, 140, 140, 140, 104, 12].map(function (h) { return grow(h + 'px'); }) },
+                { className: 'dtu-cw-skel-foot', bars: [['62%', '12px']] }
             ], markExt);
         }
-        var lines = [[['104px', '38px'], ['64px', '14px']]];
-        for (var i = 0; i < 5; i++) lines.push([['120px', '12px'], grow('8px'), ['32px', '12px']]);
-        lines.push([['56%', '12px']]);
+        var lines = [{ className: 'dtu-skel-end', bars: [['104px', '42px'], ['64px', '14px']] }];
+        for (var i = 0; i < 5; i++) lines.push({ className: 'dtu-cw-skel-row', bars: [['120px', '12px'], grow('8px'), ['32px', '12px']] });
+        lines.push({ className: 'dtu-cw-skel-axis', bars: [['120px', '0'], grow('6px'), ['32px', '0']] });
+        lines.push({ className: 'dtu-cw-skel-foot', bars: [['56%', '12px']] });
         return skel.block('Loading the student evaluation', lines, markExt);
     }
 
@@ -565,7 +575,7 @@
             buttons.forEach(function (b, j) { b.setAttribute('aria-pressed', j === selected ? 'true' : 'false'); });
             container.appendChild(chips);
         } else {
-            container.appendChild(makeEl('div', 'dtu-cw-status', 'First exam for this course. There are no earlier results to compare with yet.'));
+            container.appendChild(makeEl('div', 'dtu-cw-status dtu-cw-first-exam', 'First exam for this course. There are no earlier results to compare with yet.'));
         }
 
         container.appendChild(body);

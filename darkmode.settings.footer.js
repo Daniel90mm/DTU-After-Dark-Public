@@ -22,7 +22,8 @@
     // or hash (they can hold ids), and the student sees and can edit everything before sending.
     function getAfterDarkFeedbackContext() {
         var lines = [];
-        try { lines.push('Page: ' + window.location.origin + window.location.pathname); } catch (e0) { }
+        // Which tool, not which course: ids in the path (course, unit, topic numbers) become N.
+        try { lines.push('Page: ' + window.location.origin + window.location.pathname.replace(/\d{3,}/g, 'N')); } catch (e0) { }
         var version = '';
         try {
             var rt = (globalThis.browser && globalThis.browser.runtime) || (globalThis.chrome && globalThis.chrome.runtime);
@@ -44,13 +45,38 @@
         if (!_settingsBridge.isBusEnabled()) off.push('bus');
         if (!_settingsBridge.isDeadlinesEnabled()) off.push('deadlines');
         lines.push('Features off: ' + (off.length ? off.join(', ') : 'none'));
+        var os = /Windows/.test(ua) ? 'Windows' : /Mac OS X/.test(ua) ? 'macOS' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : 'other';
+        var media = function (q) { try { return window.matchMedia(q).matches; } catch (eM) { return false; } };
+        var display = [];
+        if (typeof window.innerWidth === 'number') display.push(window.innerWidth + 'x' + window.innerHeight + ' px', 'pixel ratio ' + Math.round((window.devicePixelRatio || 1) * 100) / 100);
+        if (media('(forced-colors: active)')) display.push('high contrast');
+        if (media('(prefers-reduced-motion: reduce)')) display.push('reduced motion');
+        display.push('device ' + (media('(prefers-color-scheme: dark)') ? 'dark' : 'light'));
+        lines.push('System: ' + os + ', ' + display.join(', '));
+        try { lines.push('Page language: ' + (document.documentElement.lang || 'not set')); } catch (e4) { }
         return lines.join('\n');
     }
 
-    function getAfterDarkDebugIdeasMailtoHref() {
+    // The draft the feedback button opens. The details block lists the setup, never the person:
+    // no names, grades or page content; the user sees all of it and can delete any line.
+    function buildAfterDarkFeedbackBody(problems) {
+        var lines = ['Hi Daniel,', '', 'Idea or issue:', '', '', '', 'Technical details (delete anything you do not want to share):', getAfterDarkFeedbackContext()];
+        var recent = (problems || []).slice(-3).map(function (p) { return '- ' + p.day + ' ' + p.text; });
+        lines.push(recent.length ? 'Recent problems:\n' + recent.join('\n') : 'Recent problems: none');
+        return lines.join('\n') + '\n';
+    }
+
+    // problems: from DTUAfterDarkRecentProblems.read(). Mail programs drop mailto links longer
+    // than about 2000 characters, so the oldest problems go first until the link fits.
+    function getAfterDarkDebugIdeasMailtoHref(problems) {
         var subject = 'DTU After Dark - Debug/Ideas';
-        var body = 'Hi Daniel,\n\nIdea or issue:\n\n\n' + getAfterDarkFeedbackContext() + '\n';
-        return 'mailto:daniel-yttesen@hotmail.com?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(body);
+        var list = Array.isArray(problems) ? problems.slice(-3) : [];
+        var href;
+        for (;;) {
+            href = 'mailto:daniel-yttesen@hotmail.com?subject=' + encodeURIComponent(subject) + '&body=' + encodeURIComponent(buildAfterDarkFeedbackBody(list));
+            if (href.length <= 1900 || !list.length) return href;
+            list = list.slice(1);
+        }
     }
 
     function createAfterDarkDisclaimerFooter() {
@@ -127,7 +153,10 @@
         debugIdeasBtn.addEventListener('click', function (e) {
             try { if (e) e.preventDefault(); } catch (e0) { }
             try { if (e) e.stopPropagation(); } catch (e1) { }
-            try { window.location.href = getAfterDarkDebugIdeasMailtoHref(); } catch (e2) { }
+            var recent = globalThis.DTUAfterDarkRecentProblems;
+            Promise.resolve(recent ? recent.read() : []).catch(function () { return []; }).then(function (problems) {
+                try { window.location.href = getAfterDarkDebugIdeasMailtoHref(problems); } catch (e2) { }
+            });
         });
         actionRow.appendChild(debugIdeasBtn);
 
@@ -135,7 +164,6 @@
         markExt(pausedUrlsBtn);
         pausedUrlsBtn.type = 'button';
         pausedUrlsBtn.textContent = 'Paused URLs...';
-        pausedUrlsBtn.setAttribute('aria-label', 'Manage paused URL rules');
         applyFooterActionTextStyle(pausedUrlsBtn);
         pausedUrlsBtn.addEventListener('click', function (e) {
             try { if (e) e.preventDefault(); } catch (e0) { }

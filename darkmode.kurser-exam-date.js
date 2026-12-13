@@ -1,14 +1,21 @@
 // Exam date on kurser.dtu.dk course pages: an "Exam date" row under DTU's
 // "Date of examination" row, one line per period the page's catalogue year
 // places the course in. Dates come from DTU's exam table through the same
-// rules as the Study Planner exam schedule (exam schedule core).
+// rules as the Study Planner exam schedule (exam schedule core). When the
+// Study Planner has saved a plan snapshot, a course that shares a teaching
+// slot with a planned or basket course says so under DTU's Schedule row, and
+// one whose exam is on the same day as, or one day from, a planned or basket
+// exam says so under its exam line.
 (function () {
     'use strict';
     var markExt = globalThis.DTUAfterDarkDom.markExt;
 
     var EXAM_TABLE_URL = 'https://student.dtu.dk/en/exam/exam-dates';
     var EXAM_LABEL_RE = /^(date of examination|eksamensplacering)$/i;
+    var SCHEDULE_LABEL_RE = /^(schedule|skemaplacering)$/i;
     var ROW_ATTR = 'data-dtu-kurser-exam-date';
+    var SCHEDULE_LINE_ATTR = 'data-dtu-kurser-plan-schedule';
+    var PLAN_STORAGE_KEY = 'dtuAfterDarkPlanV1';
 
     function getDeps() {
         try { return globalThis.DTUAfterDarkExamScheduleDeps || null; } catch (e0) { return null; }
@@ -33,6 +40,97 @@
         });
     }
 
+    // The plan snapshot the Study Planner page saved (darkmode.studyplan-exam-schedule.js).
+    // Null when there is none or it cannot be read: then no fit lines show.
+    function readPlanSnapshot() {
+        var core = globalThis.DTUAfterDarkExamScheduleCore;
+        return new Promise(function (resolve) {
+            var get = dep('storageLocalGet');
+            if (!get || !core) { resolve(null); return; }
+            var defaults = {};
+            defaults[PLAN_STORAGE_KEY] = null;
+            try {
+                get(defaults, function (result) {
+                    resolve(core.normalizePlanSnapshot(result && result[PLAN_STORAGE_KEY]));
+                });
+            } catch (e0) { resolve(null); }
+        });
+    }
+
+    // A compared course's page through the same cached background service the
+    // planner panel uses (24 h cache); null when it could not be read.
+    function courseFields(code, volume) {
+        return new Promise(function (resolve) {
+            var send = dep('sendRuntimeMessage');
+            if (!send) { resolve(null); return; }
+            try {
+                send({ type: 'dtu-course-page', code: code, volume: volume }, function (res) {
+                    var core = globalThis.DTUAfterDarkExamScheduleCore;
+                    resolve(res && res.ok && core ? core.parseCourseExamFields(res.html) : null);
+                });
+            } catch (e0) { resolve(null); }
+        });
+    }
+
+    // The plan courses worth comparing with this page: planned courses in a period this
+    // page shows an exam for (or a schedule slot for), and basket courses in the next
+    // period of each season they can be taken in that this page shows. The viewed
+    // course itself is never a candidate.
+    function planCandidates(code, fields, exams, plan, today) {
+        var core = globalThis.DTUAfterDarkExamScheduleCore;
+        var labels = {};
+        (exams || []).forEach(function (e) { labels[e.label] = true; });
+        // A slot is shared only in the term this page's catalogue year places the course in.
+        var year = fields ? +String(fields.volume || '').slice(0, 4) : NaN;
+        var slotLabels = {};
+        if (year) (fields ? core.courseScheduleSlots(fields) : []).forEach(function (slot) {
+            slotLabels[slot[0] === 'E' ? 'Autumn ' + year : 'Spring ' + (year + 1)] = true;
+        });
+        var out = [];
+        (plan.planned || []).forEach(function (entry) {
+            if (entry.code === code) return;
+            var label = core.planPeriodLabel(entry);
+            if (!labels[label] && !slotLabels[label]) return;
+            out.push({
+                code: entry.code, kind: 'planned', label: label,
+                period: { season: entry.season, year: entry.year, month: entry.month },
+                volume: core.academicYearOf(entry)
+            });
+        });
+        (plan.basket || []).forEach(function (entry) {
+            if (entry.code === code) return;
+            core.basketPeriods(entry.seasons, [], today).forEach(function (period) {
+                var label = core.planPeriodLabel(period);
+                var summerShown = period.season === 'S' && (exams || []).some(function (e) { return /^(June|July|August) /.test(e.label); });
+                if (!labels[label] && !slotLabels[label] && !summerShown) return;
+                out.push({
+                    code: entry.code, kind: 'basket', label: label, period: period,
+                    scheduleSlots: entry.scheduleSlots, volume: core.academicYearOf(period)
+                });
+            });
+        });
+        return out;
+    }
+
+    // The fit lines for this page, or null when there is no plan to compare with.
+    // Each candidate's page is read (cached) and its exam resolved from the same
+    // exam table the dates on this page come from, so a moved exam compares at
+    // its new day.
+    function planFit(code, fields, exams, plan, sections, today) {
+        if (!plan || (!plan.planned.length && !plan.basket.length)) return Promise.resolve(null);
+        var core = globalThis.DTUAfterDarkExamScheduleCore;
+        var candidates = planCandidates(code, fields, exams, plan, today);
+        if (!candidates.length) return Promise.resolve(null);
+        return Promise.all(candidates.map(function (c) {
+            return courseFields(c.code, c.volume).then(function (read) {
+                c.fields = read;
+                return c;
+            });
+        })).then(function (read) {
+            return core.planFitLines({ code: code, fields: fields, exams: exams }, read, sections, today);
+        });
+    }
+
     function afterParse(value) {
         if (document.readyState !== 'loading') return value;
         return new Promise(function (resolve) {
@@ -51,16 +149,45 @@
         try { return d.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }); } catch (e0) { return iso; }
     }
 
-    function findExamRow() {
+    function findLabelRow(labelRe) {
         var labels = document.querySelectorAll('td > label');
         for (var i = 0; i < labels.length; i++) {
-            if (EXAM_LABEL_RE.test(String(labels[i].textContent || '').replace(/\s+/g, ' ').trim())) return labels[i].parentElement.parentElement;
+            if (labelRe.test(String(labels[i].textContent || '').replace(/\s+/g, ' ').trim())) return labels[i].parentElement.parentElement;
         }
         return null;
     }
 
+    function findExamRow() {
+        return findLabelRow(EXAM_LABEL_RE);
+    }
+
+    function findScheduleRow() {
+        return findLabelRow(SCHEDULE_LABEL_RE);
+    }
+
     function removeKurserExamDate() {
         Array.prototype.forEach.call(document.querySelectorAll('[' + ROW_ATTR + ']'), function (n) { n.remove(); });
+        Array.prototype.forEach.call(document.querySelectorAll('[' + SCHEDULE_LINE_ATTR + ']'), function (n) { n.remove(); });
+    }
+
+    // The schedule fit lines sit in DTU's own Schedule value cell, under their text.
+    function appendScheduleFit(fit) {
+        if (!fit || !fit.schedule.length || document.querySelector('[' + SCHEDULE_LINE_ATTR + ']')) return;
+        var row = findScheduleRow();
+        if (!row) {
+            globalThis.DTUAfterDarkWarnMissingAnchor && globalThis.DTUAfterDarkWarnMissingAnchor('Fits your plan', 'Schedule row', function () {
+                return !findScheduleRow();
+            });
+            return;
+        }
+        var cell = row.children && row.children[1];
+        if (!cell) return;
+        fit.schedule.forEach(function (text) {
+            var div = el('div', text);
+            div.setAttribute(SCHEDULE_LINE_ATTR, '');
+            div.style.fontWeight = '700';
+            cell.appendChild(div);
+        });
     }
 
     function line(text, muted) {
@@ -76,7 +203,7 @@
     // The visible line holds the date and the period only; where the date comes from,
     // the oral-exam note and DTU's grading deadline sit behind an info button. A slot the
     // "Date of examination" row above already shows (examText) is not named again.
-    function fillValue(cell, exams, failed, examText) {
+    function fillValue(cell, exams, failed, examText, fit) {
         var layout = globalThis.DTUAfterDarkCourseWidgetsLayout;
         var canTip = !!(layout && typeof layout.makeInfoTip === 'function' && typeof layout.ensureStyles === 'function');
         if (canTip) layout.ensureStyles();
@@ -118,6 +245,12 @@
                     div.appendChild(el('span', details.join(' '))).style.color = 'var(--dtu-cw-muted)';
                 }
                 cell.appendChild(div);
+                var fitEntry = ((fit && fit.exams) || []).filter(function (e) { return e.label === exam.label; })[0];
+                if (fitEntry) fitEntry.lines.forEach(function (text) {
+                    var fitLine = line(text);
+                    fitLine.style.fontWeight = '700';
+                    cell.appendChild(fitLine);
+                });
             });
         }
         var foot = line('', true);
@@ -127,6 +260,7 @@
         link.href = EXAM_TABLE_URL;
         link.target = '_blank';
         link.rel = 'noopener';
+        link.style.textDecoration = 'underline'; // a link inside a sentence must not rely on colour alone
         foot.appendChild(link);
         cell.appendChild(foot);
     }
@@ -161,7 +295,10 @@
         var valueCell = row.appendChild(el('td'));
         var waiting = valueCell.appendChild(line('Reading DTU\'s exam table', true));
         anchor.parentNode.insertBefore(row, anchor.nextSibling);
-        // The page itself holds the exam fields; only DTU's table is fetched (12 h cache).
+        // The page itself holds the exam fields; only DTU's table is fetched (12 h cache)
+        // for them. The plan snapshot is read from extension storage, and the plan courses
+        // in the periods this page shows are read through the same cached course-page
+        // service the planner panel uses.
         // Read the fields once the page is parsed: on a cached visit the row is drawn while the
         // page still loads, before the Date of examination value cell exists (22111, 2026-11-19).
         examTableHtml().then(afterParse).then(function (html) {
@@ -169,8 +306,22 @@
             var fields = core.parseCourseExamFields(document.body.innerHTML);
             var sections = null;
             try { sections = html ? core.parseExamTable(html).sections : null; } catch (e1) { }
-            waiting.remove();
-            fillValue(valueCell, sections ? core.coursePageExams(code, fields, sections, todayIso()) : [], !sections, fields && fields.examText);
+            var exams = sections ? core.coursePageExams(code, fields, sections, todayIso()) : [];
+            // A plan that cannot be read must not fail the exam row: the fit lines are
+            // simply absent and the dates still show.
+            return readPlanSnapshot().then(function (plan) {
+                return planFit(code, fields, exams, plan, sections, todayIso());
+            }).then(function (fit) {
+                if (!row.isConnected) return;
+                waiting.remove();
+                appendScheduleFit(fit);
+                fillValue(valueCell, exams, !sections, fields && fields.examText, fit);
+            }, function (err) {
+                if (!row.isConnected) return;
+                waiting.remove();
+                fillValue(valueCell, exams, !sections, fields && fields.examText, null);
+                console.warn('[DTU After Dark] Fits your plan lines failed', err);
+            });
         }).catch(function (err) {
             // A page shape the reader does not expect must not leave the row on "Reading".
             if (!row.isConnected) return;

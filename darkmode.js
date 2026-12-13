@@ -55,6 +55,7 @@
     const FEATURE_KURSER_COURSE_MAP_KEY = __featureFlags.FEATURE_KURSER_COURSE_MAP_KEY;
     const FEATURE_STUDYPLAN_EXAM_SCHEDULE_KEY = __featureFlags.FEATURE_STUDYPLAN_EXAM_SCHEDULE_KEY;
     const FEATURE_SMART_ROOM_LINKER_KEY = __featureFlags.FEATURE_SMART_ROOM_LINKER_KEY;
+    const FEATURE_COURSE_LINKS_KEY = __featureFlags.FEATURE_COURSE_LINKS_KEY;
     const FEATURE_LEARN_NAV_RESOURCE_LINKS_KEY = __featureFlags.FEATURE_LEARN_NAV_RESOURCE_LINKS_KEY;
     const FEATURE_PARTICIPANT_INTEL_KEY = __featureFlags.FEATURE_PARTICIPANT_INTEL_KEY;
     const FEATURE_PARTICIPANT_INTEL_DEMOGRAPHICS_KEY = __featureFlags.FEATURE_PARTICIPANT_INTEL_DEMOGRAPHICS_KEY;
@@ -62,6 +63,10 @@
     const FEATURE_PARTICIPANT_INTEL_RETENTION_KEY = __featureFlags.FEATURE_PARTICIPANT_INTEL_RETENTION_KEY;
     const FEATURE_LIBRARY_DROPDOWN_KEY = __featureFlags.FEATURE_LIBRARY_DROPDOWN_KEY;
     const FEATURE_LEARN_LESSONS_BULK_DOWNLOAD_KEY = __featureFlags.FEATURE_LEARN_LESSONS_BULK_DOWNLOAD_KEY;
+    const FEATURE_DUE_DATE_LABELS_KEY = __featureFlags.FEATURE_DUE_DATE_LABELS_KEY;
+    const FEATURE_LEARN_DRAFTS_KEY = __featureFlags.FEATURE_LEARN_DRAFTS_KEY;
+    const FEATURE_LEARN_PLACE_KEY = __featureFlags.FEATURE_LEARN_PLACE_KEY;
+    if (typeof FEATURE_LEARN_PLACE_KEY !== 'string' || !FEATURE_LEARN_PLACE_KEY) throw new Error('darkmode.js needs FEATURE_LEARN_PLACE_KEY from darkmode.feature-flags.js');
     const loadFeatureFlags = __featureFlags.loadFeatureFlags;
     const isFeatureFlagEnabled = __featureFlags.isFeatureFlagEnabled;
     const setFeatureFlagEnabled = __featureFlags.setFeatureFlagEnabled;
@@ -117,11 +122,37 @@
         };
     }
 
+    // darkmode.learn-drafts.js loads in a later content-script group on DTU Learn,
+    // so resolve its namespace when a consumer calls it, not now.
+    function runLearnDraftChecks() {
+        var api = globalThis.DTUAfterDarkLearnDrafts;
+        if (!api) {
+            throw new Error('darkmode.js needs darkmode.learn-drafts.js before running Learn draft checks');
+        }
+        if (typeof api.runLearnDraftChecks !== 'function') {
+            throw new Error('DTUAfterDarkLearnDrafts.runLearnDraftChecks is missing');
+        }
+        return api.runLearnDraftChecks();
+    }
+
 
     // Inject the dark mode CSS stylesheet via <link> element
+    // Dark Reader recolours a page a second time on top of ours: D2L's icons turn into white
+    // squares and our buttons into light boxes. Its documented opt-out is this meta tag, which
+    // it also obeys when the tag comes after it started. Only while our dark mode is on, so a
+    // student who keeps DTU light can still use Dark Reader. No head yet at document_start:
+    // the DOMContentLoaded call adds it.
+    function lockOutDarkReader() {
+        if (!document.head || document.head.querySelector('meta[name="darkreader-lock"]')) return;
+        var meta = document.createElement('meta');
+        meta.name = 'darkreader-lock';
+        document.head.appendChild(meta);
+    }
+
     function injectDarkCSS() {
         var mount = document.head || document.documentElement;
         if (!mount) return;
+        lockOutDarkReader();
         var link = document.getElementById('dtu-dark-mode-css');
         if (link && link.isConnected) {
             if (link.parentNode !== mount && document.head) {
@@ -232,6 +263,18 @@
                 color: #ffffff !important;
             }
 
+            /* eksamensplan.dtu.dk: DTU's red menu band in the accent, its links white */
+            header > .container.menubar {
+                background-color: var(--dtu-ad-accent-deep) !important;
+                background: var(--dtu-ad-accent-deep) !important;
+            }
+
+            header > .container.menubar .navbar,
+            header > .container.menubar .nav > li > a {
+                background: transparent !important;
+                color: var(--dtu-ad-accent-deep-on, #ffffff) !important;
+            }
+
             /* Keep black-bar top menu ("DTU INSIDE") white */
             .top-menu a,
             .top-menu a * {
@@ -269,6 +312,7 @@
     if (_matchingUrlPausePatterns.length) {
         return;
     }
+    if (__dom.isAtomicSearchFrame()) return;
 
     injectAccentOverrides();
 
@@ -315,7 +359,43 @@
         setTimeout(function () {
             try { if (!stillMissing()) return; } catch (e) { }
             console.warn('[DTU After Dark] ' + feature + ': page element not found (' + selector + '); DTU may have changed the page.');
+            recordRecentProblem(feature + ': page element not found (' + selector + ')');
         }, 5000);
+    };
+
+    // The last 3 problems the extension hit (its own uncaught errors, missing page elements),
+    // kept in storage.local so the bug report mail can list them. Text only: web addresses
+    // are cut out, so no course or page ids are kept.
+    var RECENT_PROBLEMS_KEY = 'dtuAfterDarkRecentProblems';
+    function recordRecentProblem(text) {
+        var clean = String(text || '').replace(/[a-z-]+:\/\/\S+/gi, '[address]').replace(/\s+/g, ' ').trim().slice(0, 140);
+        if (!clean) return;
+        var day = __dom.copenhagenDateIso();
+        storageLocalGet({ [RECENT_PROBLEMS_KEY]: [] }, function (r) {
+            var list = Array.isArray(r && r[RECENT_PROBLEMS_KEY]) ? r[RECENT_PROBLEMS_KEY] : [];
+            if (list.length && list[list.length - 1].text === clean) return;
+            list.push({ day: day, text: clean });
+            storageLocalSet({ [RECENT_PROBLEMS_KEY]: list.slice(-3) });
+        });
+    }
+    var EXTENSION_SOURCE_RE = /(chrome|moz)-extension:\/\//;
+    window.addEventListener('error', function (e) {
+        if (!e || !EXTENSION_SOURCE_RE.test(String(e.filename || '') + ' ' + String((e.error && e.error.stack) || ''))) return;
+        recordRecentProblem(String(e.message || 'Error').replace(/^Uncaught /, ''));
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+        var reason = e && e.reason;
+        if (!reason || !EXTENSION_SOURCE_RE.test(String(reason.stack || ''))) return;
+        recordRecentProblem('Error: ' + String(reason.message || reason).replace(/^Error: /, ''));
+    });
+    globalThis.DTUAfterDarkRecentProblems = {
+        read: function () {
+            return new Promise(function (resolve) {
+                storageLocalGet({ [RECENT_PROBLEMS_KEY]: [] }, function (r) {
+                    resolve(Array.isArray(r && r[RECENT_PROBLEMS_KEY]) ? r[RECENT_PROBLEMS_KEY] : []);
+                });
+            });
+        }
     };
 
     globalThis.DTUAfterDarkAccentThemeRuntime = {
@@ -572,6 +652,30 @@
         };
     } catch (eLearnNavDeps) { }
 
+    // Assigned without a try block on purpose: darkmode.learn-place.js throws
+    // at load when these deps are missing, and a catch here would hide that.
+    globalThis.DTUAfterDarkLearnPlaceDeps = {
+        isFeatureFlagEnabled: isFeatureFlagEnabled,
+        featureLearnPlaceKey: FEATURE_LEARN_PLACE_KEY,
+        storageLocalGet: storageLocalGet,
+        storageLocalSet: storageLocalSet,
+        deepQueryAll: deepQueryAll
+    };
+
+    function getLearnPlaceApi() {
+        try { return globalThis.DTUAfterDarkLearnPlace || null; } catch (e0) { return null; }
+    }
+
+    function runLearnPlaceChecks() {
+        var api = getLearnPlaceApi();
+        if (api && typeof api.runLearnPlaceChecks === 'function') api.runLearnPlaceChecks();
+    }
+
+    function stopLearnPlace() {
+        var api = getLearnPlaceApi();
+        if (api && typeof api.stopLearnPlace === 'function') api.stopLearnPlace();
+    }
+
     function insertDTULearnNavResourceLinks() {
         var api = getLearnNavUiApi();
         if (api && typeof api.insertDTULearnNavResourceLinks === 'function') api.insertDTULearnNavResourceLinks();
@@ -580,11 +684,6 @@
     function removeDTULearnNavResourceLinks() {
         var api = getLearnNavUiApi();
         if (api && typeof api.removeDTULearnNavResourceLinks === 'function') api.removeDTULearnNavResourceLinks();
-    }
-
-    function removeDTULearnHelpDropdown() {
-        var api = getLearnNavUiApi();
-        if (api && typeof api.removeDTULearnHelpDropdown === 'function') api.removeDTULearnHelpDropdown();
     }
 
     function insertSettingsNavItem() {
@@ -700,11 +799,15 @@
                     kurserCourseMap: FEATURE_KURSER_COURSE_MAP_KEY,
                     studyplanExamSchedule: FEATURE_STUDYPLAN_EXAM_SCHEDULE_KEY,
                     smartRoomLinker: FEATURE_SMART_ROOM_LINKER_KEY,
+                    courseLinks: FEATURE_COURSE_LINKS_KEY,
                     contentShortcut: FEATURE_CONTENT_SHORTCUT_KEY,
                     learnNavResourceLinks: FEATURE_LEARN_NAV_RESOURCE_LINKS_KEY,
+                    learnPlace: FEATURE_LEARN_PLACE_KEY,
                     participantIntel: FEATURE_PARTICIPANT_INTEL_KEY,
                     libraryDropdown: FEATURE_LIBRARY_DROPDOWN_KEY,
                     learnLessonsBulkDownload: FEATURE_LEARN_LESSONS_BULK_DOWNLOAD_KEY,
+                    dueDateLabels: FEATURE_DUE_DATE_LABELS_KEY,
+                    learnDrafts: FEATURE_LEARN_DRAFTS_KEY,
                     participantIntelDemographics: FEATURE_PARTICIPANT_INTEL_DEMOGRAPHICS_KEY,
                     participantIntelSharedHistory: FEATURE_PARTICIPANT_INTEL_SHARED_HISTORY_KEY,
                     participantIntelRetention: FEATURE_PARTICIPANT_INTEL_RETENTION_KEY
@@ -750,6 +853,8 @@
             insertStudyplanExamSchedule: insertStudyplanExamSchedule,
             scheduleSmartRoomLinkerScan: scheduleSmartRoomLinkerScan,
             removeSmartRoomLinks: removeSmartRoomLinks,
+            scheduleSmartCourseLinkerScan: scheduleSmartCourseLinkerScan,
+            removeSmartCourseLinks: removeSmartCourseLinks,
             insertContentButtons: insertContentButtons,
             startContentButtonBootstrap: startContentButtonBootstrap,
             removeContentButtons: removeContentButtons,
@@ -759,6 +864,9 @@
             insertLibraryNavDropdown: insertLibraryNavDropdown,
             removeLibraryNavDropdown: removeLibraryNavDropdown,
             runLessonsBulkDownloadChecks: runLessonsBulkDownloadChecks,
+            runLearnDraftChecks: runLearnDraftChecks,
+            runLearnPlaceChecks: runLearnPlaceChecks,
+            stopLearnPlace: stopLearnPlace,
             showContentShortcutOverridesModal: showContentShortcutOverridesModal,
             getAccentThemeId: function () { return getAccentThemeId(); },
             getAccentCustomHex: function () { return getAccentCustomHex(); },
@@ -907,15 +1015,6 @@
         var api = getLearnShellApi();
         if (api && typeof api.insertContextCaptureHelper === 'function') api.insertContextCaptureHelper();
     }
-
-    // ===== FIRST-TIME ONBOARDING HINT =====
-    // Show a one-time hint pointing to the Settings/Admin entry point on first Learn homepage visit.
-    function scheduleOnboardingHint() {
-        var api = getLearnShellApi();
-        if (api && typeof api.scheduleOnboardingHint === 'function') api.scheduleOnboardingHint();
-    }
-
-    // scheduleOnboardingHint is called from primary bootstrap below
 
     // ===== TYPEBOX PRESERVATION (kurser.dtu.dk, studieplan.dtu.dk, etc.) =====
     // Preserve custom colors on .typebox elements by reapplying inline styles with !important
@@ -1162,11 +1261,6 @@
         if (api && typeof api.updateBusDepartures === 'function') return api.updateBusDepartures();
     }
 
-    function showBusSetupPrompt() {
-        var api = getBusApi();
-        if (api && typeof api.showBusSetupPrompt === 'function') api.showBusSetupPrompt();
-    }
-
     function showBusConfigModal() {
         var api = getBusApi();
         if (api && typeof api.showBusConfigModal === 'function') api.showBusConfigModal();
@@ -1181,9 +1275,10 @@
 
     const SEARCH_WIDGET_ENABLED_KEY = 'dtuDarkModeSearchWidgetEnabled';
 
-    // Off until the student turns it on.
+    // Atomic Search (homepage widget and nav link): on until the student turns it off (Daniel, 2026-11-26,
+    // once it had a dark mode).
     function isSearchWidgetEnabled() {
-        return localStorage.getItem(SEARCH_WIDGET_ENABLED_KEY) === 'true';
+        return localStorage.getItem(SEARCH_WIDGET_ENABLED_KEY) !== 'false';
     }
 
 
@@ -1441,7 +1536,9 @@
             isFeatureFlagEnabled: isFeatureFlagEnabled,
             isDarkModeEnabled: isDarkModeEnabled,
             isDTULearnLegacyHeavyCourseToolPage: isDTULearnLegacyHeavyCourseToolPage,
-            featureSmartRoomLinkerKey: FEATURE_SMART_ROOM_LINKER_KEY
+            featureSmartRoomLinkerKey: FEATURE_SMART_ROOM_LINKER_KEY,
+            featureSmartCourseLinkerKey: FEATURE_COURSE_LINKS_KEY,
+            getExtensionUrl: getExtensionUrl
         };
     } catch (eSmartRoomDeps) { }
 
@@ -1473,18 +1570,34 @@
         }
     }
 
+    function scheduleSmartCourseLinkerScan(rootNode, delayMs) {
+        var api = getSmartRoomLinkerApi();
+        if (api && typeof api.scheduleSmartCourseLinkerScan === 'function') {
+            api.scheduleSmartCourseLinkerScan(rootNode, delayMs);
+        }
+    }
+
+    function removeSmartCourseLinks() {
+        var api = getSmartRoomLinkerApi();
+        if (api && typeof api.removeSmartCourseLinks === 'function') {
+            api.removeSmartCourseLinks();
+        }
+    }
+
     function runFrameFeatureChecks(rootNode) {
         // Lightweight features that should run inside same-origin iframes too (e.g. DTU Learn Content).
         if (IS_TOP_WINDOW) return;
 
-        // Site-wide: turn room mentions into MazeMap links (lazy-resolve on click).
-        if (isFeatureFlagEnabled(FEATURE_SMART_ROOM_LINKER_KEY)) {
+        // Site-wide: turn room mentions into MazeMap links (lazy-resolve on click)
+        // and course numbers into kurser.dtu.dk links. Each feature gates
+        // itself inside the scan; switching one off unwraps its links here.
+        if (isFeatureFlagEnabled(FEATURE_SMART_ROOM_LINKER_KEY) || isFeatureFlagEnabled(FEATURE_COURSE_LINKS_KEY)) {
             scheduleSmartRoomLinkerScan(rootNode, 520);
             scheduleSmartRoomLinkerHtmlBlockProbe(700);
             scheduleSmartRoomLinkerShadowSweep(820);
-        } else {
-            removeSmartRoomLinks();
         }
+        if (!isFeatureFlagEnabled(FEATURE_SMART_ROOM_LINKER_KEY)) removeSmartRoomLinks();
+        if (!isFeatureFlagEnabled(FEATURE_COURSE_LINKS_KEY)) removeSmartCourseLinks();
     }
 
 
@@ -1643,7 +1756,6 @@
 
         if (host === 'learn.inside.dtu.dk') {
             fixDTULearnLegacyLmsToolStyling(rootNode || document);
-            removeDTULearnHelpDropdown();
             insertMojanglesText();
             if (isFeatureFlagEnabled(FEATURE_LEARN_NAV_RESOURCE_LINKS_KEY)) {
                 insertDTULearnNavResourceLinks();
@@ -1653,6 +1765,11 @@
             // Re-apply accent on key DTU Learn UI elements; global darkening can otherwise flatten these.
             try { forceDTULearnAccentElements(rootNode || document); } catch (eAcc) { }
             insertLessonsBulkDownloadControl();
+            if (isFeatureFlagEnabled(FEATURE_LEARN_PLACE_KEY)) {
+                runLearnPlaceChecks();
+            } else {
+                stopLearnPlace();
+            }
             insertLibraryNavDropdown();
             insertSettingsNavItem();
             removeDTULearnMSTeamsCourseConnector(rootNode || document);
@@ -1686,14 +1803,15 @@
             scheduleKurserTextbookLinker(refreshBus ? 240 : 620);
         }
 
-        // Site-wide: turn room mentions into MazeMap links (lazy-resolve on click).
-        if (isFeatureFlagEnabled(FEATURE_SMART_ROOM_LINKER_KEY)) {
+        // Site-wide: turn room mentions into MazeMap links (lazy-resolve on click)
+        // and course numbers into kurser.dtu.dk links.
+        if (isFeatureFlagEnabled(FEATURE_SMART_ROOM_LINKER_KEY) || isFeatureFlagEnabled(FEATURE_COURSE_LINKS_KEY)) {
             scheduleSmartRoomLinkerScan(rootNode, refreshBus ? 260 : 720);
             scheduleSmartRoomLinkerHtmlBlockProbe(refreshBus ? 420 : 900);
             scheduleSmartRoomLinkerShadowSweep(refreshBus ? 420 : 1100);
-        } else {
-            removeSmartRoomLinks();
         }
+        if (!isFeatureFlagEnabled(FEATURE_SMART_ROOM_LINKER_KEY)) removeSmartRoomLinks();
+        if (!isFeatureFlagEnabled(FEATURE_COURSE_LINKS_KEY)) removeSmartCourseLinks();
     }
 
     function shouldUseUnifiedObserver() {
@@ -1890,16 +2008,19 @@
     }
 
     function handleMutations(mutations) {
-        if (_suppressHeavyWork) return;
+        if (_suppressHeavyWork || _lightPrintStash) return;
+        // A style loop was detected (darkmode.loop-guard.js): no more inline restyling, features still run.
+        var restyleStopped = !!(globalThis.DTUAfterDarkLoopGuard && globalThis.DTUAfterDarkLoopGuard.isStopped());
         let needsHeavyWork = false;
 
         for (const mutation of mutations) {
-            if (darkModeEnabled) {
+            if (darkModeEnabled && !restyleStopped) {
                 // Style / class attribute changes â€” apply dark overrides immediately
                 if (mutation.type === 'attributes') {
                     const el = mutation.target;
                     if (el && el.hasAttribute && el.hasAttribute('data-dtu-ext')) continue;
                     if (mutation.attributeName === 'style' || mutation.attributeName === 'class') {
+                        if (globalThis.DTUAfterDarkLoopGuard && !globalThis.DTUAfterDarkLoopGuard.allowReaction(el)) continue;
                         try {
                             if (el && el.closest && el.closest('.navigation-container .navigation-tree')) {
                                 forceLessonsTocDark1(el);
@@ -2025,13 +2146,41 @@
                 }
                 // The feature pass gets the last root; room links need every changed root
                 // (the scheduler queues them all in one timer).
-                if (isFeatureFlagEnabled(FEATURE_SMART_ROOM_LINKER_KEY)) {
+                if (isFeatureFlagEnabled(FEATURE_SMART_ROOM_LINKER_KEY) || isFeatureFlagEnabled(FEATURE_COURSE_LINKS_KEY)) {
                     roots.slice(0, -1).forEach(function (r) { scheduleSmartRoomLinkerScan(r, 720); });
                 }
                 runTopWindowFeatureChecks(roots[roots.length - 1] || null, false);
                 try { runLessonsBulkDownloadChecks(); } catch (eLbd1) { }
             }, 200);
         }
+    }
+
+    // Print in light: darkmode.css and the shadow styles carry a print rule (PRINT_LIGHT_CSS), but an
+    // inline !important colour beats any stylesheet. Take ours off before printing, keep the observer
+    // from putting them back, and restore them after.
+    var _lightPrintStash = null;
+    var LIGHT_PRINT_PROPS = ['color', 'background-color', 'background', 'border-color', 'box-shadow'];
+    function startLightPrinting() {
+        window.addEventListener('beforeprint', function () {
+            if (_lightPrintStash) return;
+            _lightPrintStash = [];
+            invalidateDeepRoots();
+            deepQueryAll('[style]', document.documentElement).forEach(function (el) {
+                LIGHT_PRINT_PROPS.forEach(function (prop) {
+                    if (el.style.getPropertyPriority(prop) !== 'important') return;
+                    _lightPrintStash.push([el, prop, el.style.getPropertyValue(prop)]);
+                    el.style.removeProperty(prop);
+                });
+            });
+        });
+        window.addEventListener('afterprint', function () {
+            var stash = _lightPrintStash;
+            _lightPrintStash = null;
+            if (!stash) return;
+            stash.forEach(function (s) {
+                if (!s[0].style.getPropertyValue(s[1])) s[0].style.setProperty(s[1], s[2], 'important');
+            });
+        });
     }
 
     function startUnifiedObserver() {
@@ -2064,7 +2213,10 @@
         if (_didRunPrimaryBootstrap) return;
         _didRunPrimaryBootstrap = true;
         waitForCustomElements().then(function () {
-            if (darkModeEnabled) injectDarkCSS();
+            if (darkModeEnabled) {
+                injectDarkCSS();
+                startLightPrinting();
+            }
             runDarkModeChecks();
             runTopWindowFeatureChecks(null, true);
             try { runLessonsBulkDownloadChecks(); } catch (eLbdBoot) { }
@@ -2078,8 +2230,6 @@
             setTimeout(function () { runDarkModeChecks(); runTopWindowFeatureChecks(null, true); try { runLessonsBulkDownloadChecks(); } catch (eLbdB) { } }, 1500);
             setTimeout(function () { try { replaceLogoImage(); } catch (eLogoA) { } }, 650);
             setTimeout(function () { try { replaceLogoImage(); } catch (eLogoB) { } }, 1850);
-            scheduleOnboardingHint();
-            setTimeout(showBusSetupPrompt, 2500);
         });
     }
 

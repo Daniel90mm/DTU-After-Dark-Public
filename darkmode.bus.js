@@ -28,9 +28,7 @@
         throw new Error('DTU After Dark: darkmode.bus.presets.js must load before darkmode.bus.js');
     }
     var busSetup = globalThis.DTUAfterDarkBusSetup;
-    if (!busSetup
-        || typeof busSetup.showBusSetupPrompt !== 'function'
-        || typeof busSetup.showBusConfigModal !== 'function') {
+    if (!busSetup || typeof busSetup.showBusConfigModal !== 'function') {
         throw new Error('DTU After Dark: darkmode.bus.setup.js must load before darkmode.bus.js');
     }
     var BUS_TYPE_COLORS = busPresets.BUS_TYPE_COLORS;
@@ -223,27 +221,7 @@
         + '@media (max-width:1180px){' + '.d2l-navigation-s-main-wrapper .dtu-bus-departures{grid-template-columns:auto auto;padding:3px 8px;column-gap:6px}'
         + '.d2l-navigation-s-main-wrapper .dtu-bus-departures .dtu-bus-dir,' + '.d2l-navigation-s-main-wrapper .dtu-bus-departures .dtu-bus-late{display:none}'
         + '.d2l-navigation-s-main-wrapper .dtu-bus-departures .dtu-bus-min{justify-self:start}' + '.d2l-navigation-s-main-wrapper .dtu-bus-departures .dtu-bus-none{font-size:0}'
-        + '.d2l-navigation-s-main-wrapper .dtu-bus-departures .dtu-bus-none::after{content:attr(data-short);font-size:12px}}'
-        + '.dtu-bus-setup-prompt{--bp-bg:#2d2d2d;--bp-text:#e0e0e0;--bp-muted:#b3b3b3;--bp-rule:#404040;--bp-shadow:rgba(0,0,0,.45);'
-        + 'position:fixed;bottom:24px;right:24px;z-index:999999;box-sizing:border-box;width:min(340px,calc(100vw - 32px));'
-        + 'padding:16px 18px;border:1px solid var(--bp-rule);border-radius:10px;'
-        + 'background:var(--bp-bg) !important;color:var(--bp-text) !important;box-shadow:0 6px 24px var(--bp-shadow);font:inherit;'
-        + 'opacity:0;transform:translateY(8px);transition:opacity .22s cubic-bezier(.2,.8,.2,1),transform .22s cubic-bezier(.2,.8,.2,1)}'
-        + '.dtu-bus-setup-prompt[data-theme="light"]{--bp-bg:#ffffff;--bp-text:#1f2937;--bp-muted:#4b5563;--bp-rule:#e5e7eb;--bp-shadow:rgba(15,23,42,.14)}'
-        + '.dtu-bus-setup-prompt[data-open="1"]{opacity:1;transform:none}'
-        + '.dtu-bus-setup-prompt h2{margin:0 0 6px;font-size:15px;line-height:1.3;font-weight:700;font-style:normal;color:var(--bp-text) !important;background:transparent !important}'
-        + '.dtu-bus-setup-prompt p{margin:0 0 14px;font-size:13px;line-height:1.5;color:var(--bp-muted) !important;background:transparent !important}'
-        + '.dtu-bus-setup-actions{display:flex;gap:8px}'
-        + '.dtu-bus-setup-prompt button{font:inherit;font-size:13px;font-weight:600;line-height:1.2;padding:8px 14px;border-radius:6px;cursor:pointer;'
-        + 'transition:background-color .15s cubic-bezier(.2,.8,.2,1),border-color .15s cubic-bezier(.2,.8,.2,1)}'
-        + '.dtu-bus-setup-primary{flex:1 1 auto;border:1px solid var(--dtu-ad-accent-border, var(--dtu-ad-accent)) !important;'
-        + 'background:var(--dtu-ad-accent) !important;color:var(--dtu-ad-accent-on, #ffffff) !important}'
-        + '.dtu-bus-setup-primary:hover{background:var(--dtu-ad-accent-hover) !important}'
-        + '.dtu-bus-setup-secondary{border:1px solid var(--bp-rule) !important;background:transparent !important;color:var(--bp-text) !important}'
-        + '.dtu-bus-setup-secondary:hover{border-color:var(--bp-muted) !important}'
-        + '.dtu-bus-setup-prompt button:focus-visible{outline:2px solid var(--dtu-ad-accent);outline-offset:2px}'
-        + '.dtu-bus-setup-prompt button:active{transform:translateY(1px)}'
-        + '@media (prefers-reduced-motion: reduce){.dtu-bus-setup-prompt,.dtu-bus-setup-prompt button{transition:none}}';
+        + '.d2l-navigation-s-main-wrapper .dtu-bus-departures .dtu-bus-none::after{content:attr(data-short);font-size:12px}}';
 
     function ensureBusStyles() {
         var style = document.getElementById(BUS_STYLE_ID);
@@ -326,7 +304,57 @@
 
     var _busRenderTimer = null;
 
+    // D2L folds its own menu links into More when the bar is full, but not the bus widget, which
+    // then sticks out past the window (high zoom, large D2L font). Hide it while it does not fit.
+    var _busFitListening = false;
+    function fitBusDisplay() {
+        var container = document.querySelector('.dtu-bus-departures');
+        var bar = container && container.parentElement;
+        if (!bar) return;
+        container.style.removeProperty('display');
+        if (container.getBoundingClientRect().right > bar.getBoundingClientRect().right + 1) {
+            container.style.setProperty('display', 'none', 'important');
+        }
+        if (!_busFitListening) {
+            _busFitListening = true;
+            var pending = false;
+            window.addEventListener('resize', function () {
+                if (pending) return;
+                pending = true;
+                requestAnimationFrame(function () { pending = false; fitBusDisplay(); });
+            });
+        }
+    }
+
+    // First visit, bus never switched on or off: a "Bus times" nav item with a New label opens the line
+    // picker (replaced the setup popup, Daniel 2026-11-26). It is built like Settings and Library, so D2L
+    // folds it into More when the bar is full. The click stores the setup key (the picker overwrites it
+    // with 'configured'), so the item shows until first used.
+    function syncBusNewItem() {
+        var nav = globalThis.DTUAfterDarkLearnNavUi;
+        var item = document.querySelector('.dtu-bus-nav-item');
+        var show = isTopWindow() && isDTULearnHomepage() && !_busConfigModalOpen;
+        try { show = show && localStorage.getItem(BUS_ENABLED_KEY) === null && localStorage.getItem(BUS_SETUP_DONE_KEY) === null; } catch (e0) { show = false; }
+        if (!show) {
+            if (item) nav.removeAfterDarkNavItem(item);
+            return;
+        }
+        var mainWrapper = document.querySelector('.d2l-navigation-s-main-wrapper');
+        if (!mainWrapper) return;
+        if (!nav) throw new Error('[DTU After Dark] DTUAfterDarkLearnNavUi missing: load darkmode.learn-nav.js before darkmode.bus.js');
+        if (!item) item = document.createElement('div');
+        nav.configureAfterDarkNavItem(item, 'dtu-bus-nav-item', 'Bus times', '_dtuBusOpener', function (opener, event) {
+            try { if (event) { event.preventDefault(); event.stopPropagation(); } } catch (e1) { }
+            try { localStorage.setItem(BUS_SETUP_DONE_KEY, 'dismissed'); } catch (e2) { }
+            nav.removeAfterDarkNavItem(item);
+            busSetup.showBusConfigModal();
+            return false;
+        }, BUS_SETUP_DONE_KEY);
+        nav.placeAfterDarkNavItem(mainWrapper, item);
+    }
+
     function insertBusDisplay() {
+        syncBusNewItem();
         if (!isDTULearnHomepage() || !isBusEnabled()) {
             var existing = document.querySelector('.dtu-bus-departures');
             if (existing) existing.remove();
@@ -352,6 +380,7 @@
 
         var theme = isDarkModeEnabled() ? 'dark' : 'light';
         if (container.getAttribute('data-theme') !== theme) container.setAttribute('data-theme', theme);
+        requestAnimationFrame(fitBusDisplay); // after the rows below are drawn
 
         var state = readUiState();
         var now = Date.now();
@@ -1438,7 +1467,6 @@ const LIVE_TRANSIT_API_BASE = getRuntimeConfig().LIVE_TRANSIT_API_BASE || '';
     try {
         globalThis.DTUAfterDarkBusUi = {
             insertBusDisplay: insertBusDisplay,
-            showBusSetupPrompt: busSetup.showBusSetupPrompt,
             showBusConfigModal: busSetup.showBusConfigModal,
             updateBusDepartures: updateBusDepartures,
             stopBusPolling: stopBusPolling,

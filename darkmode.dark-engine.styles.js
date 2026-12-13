@@ -5,6 +5,24 @@
     const DARK_TEXT = '#e0e0e0';
     const DARK_BORDER = '#404040';
 
+    // Keep in step with "Print in light" at the end of darkmode.css.
+    const PRINT_LIGHT_CSS = `
+        @layer dtu-print {
+            @media print {
+                :root, body {
+                    background: #fff !important;
+                }
+                *, *::before, *::after {
+                    color: #000 !important;
+                    background-color: transparent !important;
+                    border-color: #999 !important;
+                    box-shadow: none !important;
+                    text-shadow: none !important;
+                }
+            }
+        }
+    `;
+
     const shadowDOMStyles = `
         :host {
             --d2l-popover-default-background-color: ${DARK_BG} !important;
@@ -15,6 +33,35 @@
             --d2l-popover-border-color: ${DARK_BORDER} !important;
         }
         * { color: ${DARK_TEXT} !important; }
+        /* Assignment page (Lessons): the status card and My Work band are light by themselves, and
+           D2L's skeleton paint (.d2l-skeletize::before, light sylvite) shows until the data arrives. */
+        .d2l-skeletize::before,
+        .d2l-skeletize-container::before,
+        .uce-container,
+        d2l-activity-display-my-work-container {
+            background-color: #3d3d3d !important;
+            background-image: none !important;
+            border-color: ${DARK_BORDER} !important;
+        }
+        d2l-activity-display-my-work-container {
+            background-color: ${DARK_BG} !important;
+        }
+        /* d2l-user-avatar: a member without a photo (group avatar stack on assignments) is a white tile. */
+        .shady-person {
+            background-color: #3d3d3d !important;
+        }
+        /* d2l-hm-user-avatar-cluster: the white 2px ring that separates overlapping tiles takes the card colour. */
+        .cluster-item {
+            box-shadow: 0 0 0 2px #3d3d3d !important;
+        }
+        /* d2l-loading-spinner (course home widgets, calendar day picker): white disc and pale ring hardcoded in its SVG. */
+        .d2l-loading-spinner-wrapper .outer-circle,
+        .d2l-loading-spinner-wrapper .slice path:nth-child(1) {
+            fill: #3d3d3d !important;
+        }
+        .d2l-loading-spinner-wrapper .slice path:nth-child(2) {
+            fill: #555555 !important;
+        }
         .dropdown-header,
         .dropdown-header.dropdown-no-header {
             background: ${DARK_BG} !important;
@@ -240,7 +287,7 @@
         }
     `;
 
-    const iframeStyles = `
+    const iframeStyles = PRINT_LIGHT_CSS + `
         body,
         html,
         #app,
@@ -976,10 +1023,40 @@
         }
     `;
 
+    // Atomic Search's dialog on the Learn homepage (atomic-search-modal): white box, header and frame border.
+    // The search page inside it is on Atomic's own site; ltiLaunchStyles inverts that frame from Learn's side.
+    const atomicSearchModalStyles = shadowDOMStyles + `
+        .modal {
+            background-color: #1a1a1a !important;
+            border-color: ${DARK_BORDER} !important;
+        }
+        header, .header { background-color: #1a1a1a !important; border-color: ${DARK_BORDER} !important; }
+        iframe { background-color: #1a1a1a !important; border-color: ${DARK_BORDER} !important; color-scheme: dark; }
+    `;
+
+    // Atomic Search's homepage widget (atomic-search-widget): a white search box.
+    const atomicSearchWidgetStyles = shadowDOMStyles + `
+        input {
+            background-color: #1a1a1a !important;
+            color: ${DARK_TEXT} !important;
+            border-color: ${DARK_BORDER} !important;
+        }
+        input::placeholder { color: #a0a0a0 !important; }
+    `;
+
+    // d2l-lti-launch holds an LTI tool's frame in its shadow root. Atomic Search (resource dtu-644730) runs on
+    // Atomic's own site, which the extension does not run on, so its frame is inverted as a whole: white becomes
+    // #1a1a1a and hue-rotate keeps its blue links blue. Other LTI tools are left alone. The Learn launch page that
+    // loads first in this frame stays light (DTUAfterDarkDom.isAtomicSearchFrame, same selector), so it inverts dark too.
+    const ltiLaunchStyles = expandCollapseStyles + `
+        iframe[src*="resourceCode=dtu-644730"] { filter: invert(0.9) hue-rotate(180deg) !important; }
+    `;
+
     globalThis.DTUAfterDarkDarkEngineStyles = {
         DARK_BG: DARK_BG,
         DARK_TEXT: DARK_TEXT,
         DARK_BORDER: DARK_BORDER,
+        PRINT_LIGHT_CSS: PRINT_LIGHT_CSS,
         shadowDOMStyles: shadowDOMStyles,
         buttonIconShadowStyles: buttonIconShadowStyles,
         iframeStyles: iframeStyles,
@@ -996,5 +1073,8 @@
         listItemNavStyles: listItemNavStyles,
         w2dListStyles: w2dListStyles,
         htmlBlockStyles: htmlBlockStyles,
+        atomicSearchModalStyles: atomicSearchModalStyles,
+        atomicSearchWidgetStyles: atomicSearchWidgetStyles,
+        ltiLaunchStyles: ltiLaunchStyles
     };
 })();

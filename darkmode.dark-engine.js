@@ -2,6 +2,8 @@
     const deps = globalThis.DTUAfterDarkDarkEngineDeps || {};
     const pageCases = globalThis.DTUAfterDarkDarkEnginePageCases;
     if (!pageCases) throw new Error('darkmode.dark-engine.js loaded before darkmode.dark-engine.page-cases.js');
+    const loopGuard = globalThis.DTUAfterDarkLoopGuard;
+    if (!loopGuard) throw new Error('darkmode.dark-engine.js loaded before darkmode.loop-guard.js');
 
     function isDarkModeEnabled() {
         return !!(deps.isDarkModeEnabled && deps.isDarkModeEnabled());
@@ -80,6 +82,9 @@
         'DARK_TEXT',
         'DARK_BORDER',
         'shadowDOMStyles',
+        'atomicSearchModalStyles',
+        'atomicSearchWidgetStyles',
+        'ltiLaunchStyles',
         'buttonIconShadowStyles',
         'iframeStyles',
         'iconShadowStyles',
@@ -95,6 +100,7 @@
         'listItemNavStyles',
         'w2dListStyles',
         'htmlBlockStyles',
+        'PRINT_LIGHT_CSS',
     ];
     const missingStyleName = requiredStyleNames.find(function (name) {
         return typeof styles[name] !== 'string';
@@ -105,6 +111,9 @@
         DARK_TEXT,
         DARK_BORDER,
         shadowDOMStyles,
+        atomicSearchModalStyles,
+        atomicSearchWidgetStyles,
+        ltiLaunchStyles,
         buttonIconShadowStyles,
         iframeStyles,
         iconShadowStyles,
@@ -120,6 +129,7 @@
         listItemNavStyles,
         w2dListStyles,
         htmlBlockStyles,
+        PRINT_LIGHT_CSS,
     } = styles;
 
     function markAuthoredLightTableCells(root, cellSelector) {
@@ -246,7 +256,10 @@
             } else if (tagName === 'd2l-expand-collapse-content' && pageCases.isInsideLessonsTocItem(element)) {
                 styleId = 'dark-mode-shadow-styles-expand-collapse-toc';
                 styleText = lessonsTocExpandCollapseStyles;
-            } else if (tagName === 'd2l-expand-collapse-content' || tagName === 'd2l-lti-launch') {
+            } else if (tagName === 'd2l-lti-launch') {
+                styleId = 'dark-mode-shadow-styles-lti-launch';
+                styleText = ltiLaunchStyles;
+            } else if (tagName === 'd2l-expand-collapse-content') {
                 styleId = 'dark-mode-shadow-styles-expand-collapse';
                 styleText = expandCollapseStyles;
             } else if (tagName === 'd2l-htmleditor') {
@@ -387,6 +400,8 @@
                         border-color: ${DARK_BORDER} !important;
                     }
                     th, .d2l-calendar-title { color: ${DARK_TEXT} !important; }
+                    /* Weekday names (Mon to Sun) are abbr.d2l-body-small with D2L's ferrite grey: 1.6:1 on dark. */
+                    th abbr { color: #b8b8b8 !important; }
                     button.d2l-calendar-date,
                     .d2l-calendar-date {
                         background-color: ${DARK_BG} !important;
@@ -408,6 +423,12 @@
                         color: #ffffff !important;
                     }
                 `;
+            } else if (tagName === 'atomic-search-modal') {
+                styleId = 'dark-mode-shadow-styles-atomic-search';
+                styleText = atomicSearchModalStyles;
+            } else if (tagName === 'atomic-search-widget') {
+                styleId = 'dark-mode-shadow-styles-atomic-search-widget';
+                styleText = atomicSearchWidgetStyles;
             } else if (tagName === 'd2l-table-col-sort-button') {
                 // Sortable column headers ("Title", "Start Date"): the inner
                 // <button> gets a light hover/focus background from D2L's adopted
@@ -429,6 +450,7 @@
             }
         }
 
+        styleText = PRINT_LIGHT_CSS + styleText;
         let style = shadowRoot.getElementById(styleId);
         if (!style) {
             style = document.createElement('style');
@@ -479,9 +501,12 @@
     }
     const _observedShadowRoots = new WeakSet();
 
+    // D2L's components, and Atomic Search's box and results window (styled the moment their roots
+    // attach, so the window does not open white first).
     function isShadowHostCandidate(element) {
         if (!element || !element.tagName) return false;
-        return element.tagName.toLowerCase().startsWith('d2l-');
+        const tagName = element.tagName.toLowerCase();
+        return tagName.startsWith('d2l-') || tagName === 'atomic-search-modal' || tagName === 'atomic-search-widget';
     }
 
     // A d2l-* element: style its root now, or, before it has one, watch for its
@@ -687,6 +712,7 @@
         .question__item,
         .item__list,
         .item__scale,
+        .scale__column,
         .scale__radios,
         .scale__label,
         .scale__options,
@@ -694,7 +720,7 @@
         .matrix__header,
         .matrix__item,
         .matrix__option,
-        .dropdown,
+        .dropdown:not(.group .dropdown),
         .dropdown__list,
         .dropdown__list-item,
         .modal:not(#nagModal),
@@ -852,57 +878,90 @@
         article.nav__dropdown
     `;
 
+    var QUIZ_ATTEMPT_WRAPPERS = '.d2l-quiz-question-autosave-container, .d2l-quiz-answer-container, .d2l-quiz-attempt-buttons';
+
+    // Page areas that are layout, not cards, on DTU Learn. Both painters call this first, so one rule decides.
+    // The path comes from the element's own document: a parent frame also paints its child frames' documents
+    // (pollOverrideDynamicStyles), and judging by the parent's path made the parent paint the quiz wrappers
+    // grey while the child painted them page colour, again and again: Firefox's "slowing down" warning.
+    function paintStructuralPageCase(el) {
+        var doc = el.ownerDocument;
+        var pagePath = (doc && doc.location && doc.location.pathname) || window.location.pathname;
+        if (window.location.hostname !== 'learn.inside.dtu.dk' || !el.matches) return false;
+        try {
+            // A quiz attempt is several nested frames (top, info, save, page). Every one is a set of layout
+            // wrappers on the page colour; none is a raised card (Daniel, 2026-12-12: grey boxes round the title,
+            // each question and Quiz Information).
+            // They are painted transparent, not #1a1a1a: the page is already #1a1a1a, and a row that lights up on
+            // hover then shows through them instead of leaving dark boxes inside it (Daniel, 2026-12-13). The
+            // question number links (a.d2l-link) had their own #2d2d2d tile; the summary page's Availability box too.
+            var isQuizAttemptStructure = (pagePath.indexOf('/d2l/lms/quizzing/user/attempt/quiz_attempt_') !== -1
+                    && (el.matches('.dco, .dco_c, a[class*="d2l-quiz-status-"], ' + QUIZ_ATTEMPT_WRAPPERS)
+                        || (el.closest && el.closest(QUIZ_ATTEMPT_WRAPPERS + ', tr.d2l-quiz-status-questions'))))
+                || (pagePath.indexOf('/d2l/lms/quizzing/user/quiz_summary.d2l') !== -1 && el.matches('.dco, .dco_c'));
+            var isQuizListRowStructure = pagePath.indexOf('/d2l/lms/quizzing/user/quizzes_list.d2l') !== -1
+                && el.closest
+                && el.closest('#z_b.d2l-table > tbody > tr:not(.d_gh)');
+            var isSurveyListRowStructure = pagePath.indexOf('/d2l/lms/survey/user/surveys_list.d2l') !== -1
+                && el.closest
+                && el.closest('#z_b.d2l-table > tbody > tr:not(.d_gh)');
+            var isGradesMainStructuralCell = pagePath.indexOf('/d2l/lms/grades/my_grades/main.d2l') !== -1
+                && el.closest
+                && el.closest('table#z_a.d2l-table')
+                && !el.closest('.d2l-grades-individualcommentlabelcontainer')
+                && el.closest('th[scope="row"], td.d_gn');
+            var isGradesFeedbackStructure = pagePath.indexOf('/d2l/lms/grades/my_grades/main.d2l') !== -1
+                && el.closest
+                && el.closest('.d2l-grades-individualcommentlabelcontainer');
+            var surveyAnswerRow = el.closest && el.closest('tr.d2l-rowshadeonhover');
+            var isSurveyAttemptAnswerRowStructure = pagePath.indexOf('/d2l/lms/survey/user/attempt/') !== -1
+                && surveyAnswerRow
+                && surveyAnswerRow.querySelector('.d2l-qc-controls-container input.d2l-radio');
+            if (isSurveyAttemptAnswerRowStructure) pageCases.forceSurveyAttemptAnswerRowDark1(surveyAnswerRow);
+            var surveyRadioWrapper = el.closest && el.closest('.dco_c');
+            var isSurveyAttemptRadioStructure = pagePath.indexOf('/d2l/lms/survey/user/attempt/') !== -1
+                && (el.matches('.d2l-radio')
+                    || (surveyRadioWrapper && surveyRadioWrapper.querySelector('.d2l-radio')));
+            var isQuizSubmissionScoreStructure = pagePath.indexOf('/d2l/lms/quizzing/user/quiz_submissions.d2l') !== -1
+                && el.closest
+                && el.closest('.d2l-grades-score');
+            var isQuizSubmissionAttemptStructure = pagePath.indexOf('/d2l/lms/quizzing/user/quiz_submissions.d2l') !== -1
+                && el.closest
+                && el.closest('tr')
+                && el.closest('tr').querySelector('a[href*="/d2l/lms/quizzing/user/quiz_submissions_attempt.d2l"]');
+            var isQuizSubmissionScoreRowStructure = pagePath.indexOf('/d2l/lms/quizzing/user/quiz_submissions.d2l') !== -1
+                && el.closest
+                && el.closest('tr')
+                && el.closest('tr').querySelector('.d2l-grades-score');
+            if (isQuizAttemptStructure) {
+                if (pageCases.normalizeInlineStyleValue(el.style.getPropertyValue('background-color')) === 'transparent'
+                    && el.style.getPropertyPriority('background-color') === 'important') return true;
+                el.style.setProperty('background', 'transparent', 'important');
+                el.style.setProperty('background-color', 'transparent', 'important');
+                el.style.setProperty('background-image', 'none', 'important');
+                if (el.tagName !== 'A') el.style.setProperty('color', '#e0e0e0', 'important');
+                return true;
+            }
+            if (isQuizListRowStructure || isSurveyListRowStructure || isGradesMainStructuralCell || isGradesFeedbackStructure || isSurveyAttemptAnswerRowStructure || isSurveyAttemptRadioStructure || isQuizSubmissionScoreStructure || isQuizSubmissionAttemptStructure || isQuizSubmissionScoreRowStructure) {
+                if (pageCases.inlineStyleHasDarkFill(el, '#1a1a1a', 'rgb(26,26,26)')
+                    && pageCases.inlineStyleHasTextColor(el, '#e0e0e0', 'rgb(224,224,224)')) return true;
+                el.style.setProperty('background', '#1a1a1a', 'important');
+                el.style.setProperty('background-color', '#1a1a1a', 'important');
+                el.style.setProperty('background-image', 'none', 'important');
+                el.style.setProperty('color', '#e0e0e0', 'important');
+                return true;
+            }
+        } catch (eStructural) { }
+        return false;
+    }
+
     function applyDarkStyle(el) {
         if (!el || !el.style) return;
+        if (!loopGuard.allowRestyle(el)) return;
         if (pageCases.isStudyplanModalBackgroundExemptElement(el)) return;
         if (window.location.hostname === 'learn.inside.dtu.dk' && el.matches) {
             try {
-                var isQuizAttemptStructure = window.location.pathname.indexOf('/d2l/lms/quizzing/user/attempt/quiz_attempt_page') !== -1
-                    && (el.matches('.d2l-quiz-question-autosave-container, .d2l-quiz-answer-container, .d2l-quiz-attempt-buttons')
-                        || (el.closest && el.closest('.d2l-quiz-question-autosave-container, .d2l-quiz-answer-container, .d2l-quiz-attempt-buttons')));
-                var isQuizListRowStructure = window.location.pathname.indexOf('/d2l/lms/quizzing/user/quizzes_list.d2l') !== -1
-                    && el.closest
-                    && el.closest('#z_b.d2l-table > tbody > tr:not(.d_gh)');
-                var isSurveyListRowStructure = window.location.pathname.indexOf('/d2l/lms/survey/user/surveys_list.d2l') !== -1
-                    && el.closest
-                    && el.closest('#z_b.d2l-table > tbody > tr:not(.d_gh)');
-                var isGradesMainStructuralCell = window.location.pathname.indexOf('/d2l/lms/grades/my_grades/main.d2l') !== -1
-                    && el.closest
-                    && el.closest('table#z_a.d2l-table')
-                    && !el.closest('.d2l-grades-individualcommentlabelcontainer')
-                    && el.closest('th[scope="row"], td.d_gn');
-                var isGradesFeedbackStructure = window.location.pathname.indexOf('/d2l/lms/grades/my_grades/main.d2l') !== -1
-                    && el.closest
-                    && el.closest('.d2l-grades-individualcommentlabelcontainer');
-                var surveyAnswerRow = el.closest && el.closest('tr.d2l-rowshadeonhover');
-                var isSurveyAttemptAnswerRowStructure = window.location.pathname.indexOf('/d2l/lms/survey/user/attempt/') !== -1
-                    && surveyAnswerRow
-                    && surveyAnswerRow.querySelector('.d2l-qc-controls-container input.d2l-radio');
-                if (isSurveyAttemptAnswerRowStructure) pageCases.forceSurveyAttemptAnswerRowDark1(surveyAnswerRow);
-                var surveyRadioWrapper = el.closest && el.closest('.dco_c');
-                var isSurveyAttemptRadioStructure = window.location.pathname.indexOf('/d2l/lms/survey/user/attempt/') !== -1
-                    && (el.matches('.d2l-radio')
-                        || (surveyRadioWrapper && surveyRadioWrapper.querySelector('.d2l-radio')));
-                var isQuizSubmissionScoreStructure = window.location.pathname.indexOf('/d2l/lms/quizzing/user/quiz_submissions.d2l') !== -1
-                    && el.closest
-                    && el.closest('.d2l-grades-score');
-                var isQuizSubmissionAttemptStructure = window.location.pathname.indexOf('/d2l/lms/quizzing/user/quiz_submissions.d2l') !== -1
-                    && el.closest
-                    && el.closest('tr')
-                    && el.closest('tr').querySelector('a[href*="/d2l/lms/quizzing/user/quiz_submissions_attempt.d2l"]');
-                var isQuizSubmissionScoreRowStructure = window.location.pathname.indexOf('/d2l/lms/quizzing/user/quiz_submissions.d2l') !== -1
-                    && el.closest
-                    && el.closest('tr')
-                    && el.closest('tr').querySelector('.d2l-grades-score');
-                if (isQuizAttemptStructure || isQuizListRowStructure || isSurveyListRowStructure || isGradesMainStructuralCell || isGradesFeedbackStructure || isSurveyAttemptAnswerRowStructure || isSurveyAttemptRadioStructure || isQuizSubmissionScoreStructure || isQuizSubmissionAttemptStructure || isQuizSubmissionScoreRowStructure) {
-                    if (pageCases.inlineStyleHasDarkFill(el, '#1a1a1a', 'rgb(26,26,26)')
-                        && pageCases.inlineStyleHasTextColor(el, '#e0e0e0', 'rgb(224,224,224)')) return;
-                    el.style.setProperty('background', '#1a1a1a', 'important');
-                    el.style.setProperty('background-color', '#1a1a1a', 'important');
-                    el.style.setProperty('background-image', 'none', 'important');
-                    el.style.setProperty('color', '#e0e0e0', 'important');
-                    return;
-                }
+                if (paintStructuralPageCase(el)) return;
                 if (el.matches('.d2l-labs-navigation-notification-icon-indicator')) {
                     el.style.setProperty('background', 'var(--dtu-ad-accent)', 'important');
                     el.style.setProperty('background-color', 'var(--dtu-ad-accent)', 'important');
@@ -971,6 +1030,7 @@
 
     function applyLighterDarkStyle(el) {
         if (!el || !el.style) return;
+        if (!loopGuard.allowRestyle(el)) return;
         if (pageCases.isStudyplanModalBackgroundExemptElement(el)) return;
         // The red header has one painter. Painting it grey here too made every style
         // change re-trigger the observer (grey, then red, then grey), which froze the tab.
@@ -980,52 +1040,7 @@
         }
         if (window.location.hostname === 'learn.inside.dtu.dk' && el.matches) {
             try {
-                var isQuizAttemptStructure = window.location.pathname.indexOf('/d2l/lms/quizzing/user/attempt/quiz_attempt_page') !== -1
-                    && (el.matches('.d2l-quiz-question-autosave-container, .d2l-quiz-answer-container, .d2l-quiz-attempt-buttons')
-                        || (el.closest && el.closest('.d2l-quiz-question-autosave-container, .d2l-quiz-answer-container, .d2l-quiz-attempt-buttons')));
-                var isQuizListRowStructure = window.location.pathname.indexOf('/d2l/lms/quizzing/user/quizzes_list.d2l') !== -1
-                    && el.closest
-                    && el.closest('#z_b.d2l-table > tbody > tr:not(.d_gh)');
-                var isSurveyListRowStructure = window.location.pathname.indexOf('/d2l/lms/survey/user/surveys_list.d2l') !== -1
-                    && el.closest
-                    && el.closest('#z_b.d2l-table > tbody > tr:not(.d_gh)');
-                var isGradesMainStructuralCell = window.location.pathname.indexOf('/d2l/lms/grades/my_grades/main.d2l') !== -1
-                    && el.closest
-                    && el.closest('table#z_a.d2l-table')
-                    && !el.closest('.d2l-grades-individualcommentlabelcontainer')
-                    && el.closest('th[scope="row"], td.d_gn');
-                var isGradesFeedbackStructure = window.location.pathname.indexOf('/d2l/lms/grades/my_grades/main.d2l') !== -1
-                    && el.closest
-                    && el.closest('.d2l-grades-individualcommentlabelcontainer');
-                var surveyAnswerRow = el.closest && el.closest('tr.d2l-rowshadeonhover');
-                var isSurveyAttemptAnswerRowStructure = window.location.pathname.indexOf('/d2l/lms/survey/user/attempt/') !== -1
-                    && surveyAnswerRow
-                    && surveyAnswerRow.querySelector('.d2l-qc-controls-container input.d2l-radio');
-                if (isSurveyAttemptAnswerRowStructure) pageCases.forceSurveyAttemptAnswerRowDark1(surveyAnswerRow);
-                var surveyRadioWrapper = el.closest && el.closest('.dco_c');
-                var isSurveyAttemptRadioStructure = window.location.pathname.indexOf('/d2l/lms/survey/user/attempt/') !== -1
-                    && (el.matches('.d2l-radio')
-                        || (surveyRadioWrapper && surveyRadioWrapper.querySelector('.d2l-radio')));
-                var isQuizSubmissionScoreStructure = window.location.pathname.indexOf('/d2l/lms/quizzing/user/quiz_submissions.d2l') !== -1
-                    && el.closest
-                    && el.closest('.d2l-grades-score');
-                var isQuizSubmissionAttemptStructure = window.location.pathname.indexOf('/d2l/lms/quizzing/user/quiz_submissions.d2l') !== -1
-                    && el.closest
-                    && el.closest('tr')
-                    && el.closest('tr').querySelector('a[href*="/d2l/lms/quizzing/user/quiz_submissions_attempt.d2l"]');
-                var isQuizSubmissionScoreRowStructure = window.location.pathname.indexOf('/d2l/lms/quizzing/user/quiz_submissions.d2l') !== -1
-                    && el.closest
-                    && el.closest('tr')
-                    && el.closest('tr').querySelector('.d2l-grades-score');
-                if (isQuizAttemptStructure || isQuizListRowStructure || isSurveyListRowStructure || isGradesMainStructuralCell || isGradesFeedbackStructure || isSurveyAttemptAnswerRowStructure || isSurveyAttemptRadioStructure || isQuizSubmissionScoreStructure || isQuizSubmissionAttemptStructure || isQuizSubmissionScoreRowStructure) {
-                    if (pageCases.inlineStyleHasDarkFill(el, '#1a1a1a', 'rgb(26,26,26)')
-                        && pageCases.inlineStyleHasTextColor(el, '#e0e0e0', 'rgb(224,224,224)')) return;
-                    el.style.setProperty('background', '#1a1a1a', 'important');
-                    el.style.setProperty('background-color', '#1a1a1a', 'important');
-                    el.style.setProperty('background-image', 'none', 'important');
-                    el.style.setProperty('color', '#e0e0e0', 'important');
-                    return;
-                }
+                if (paintStructuralPageCase(el)) return;
                 if (el.matches('.d2l-labs-navigation-notification-icon-indicator')) {
                     el.style.setProperty('background', 'var(--dtu-ad-accent)', 'important');
                     el.style.setProperty('background-color', 'var(--dtu-ad-accent)', 'important');
@@ -1143,6 +1158,18 @@
             el.style.setProperty('color', '#e0e0e0', 'important');
             return;
         }
+        // Discussions thread list and the topic side pane sit on the page colour, not on a
+        // #2d2d2d card (Daniel 9 Dec: grey boxes on the black page). Guarded like the icons above.
+        if (el.closest && el.closest('#threadDataList, .d2l-page-collapsepane-content')) {
+            var paneFill = pageCases.normalizeInlineStyleValue(el.style.getPropertyValue('background-color'));
+            if ((paneFill === 'transparent' || paneFill === 'rgba(0,0,0,0)')
+                && el.style.getPropertyPriority('background-color') === 'important') return;
+            el.style.setProperty('background', 'transparent', 'important');
+            el.style.setProperty('background-color', 'transparent', 'important');
+            el.style.setProperty('background-image', 'none', 'important');
+            if (el.tagName !== 'A') el.style.setProperty('color', '#e0e0e0', 'important');
+            return;
+        }
         if (el.tagName === 'A') {
             if (pageCases.inlineStyleHasDarkFill(el, '#2d2d2d', 'rgb(45,45,45)')) return;
         } else if (pageCases.inlineStyleHasDarkFill(el, '#2d2d2d', 'rgb(45,45,45)')
@@ -1217,6 +1244,7 @@
             mutations.forEach((mutation) => {
                 if (mutation.type === 'attributes' && mutation.attributeName === 'style') {
                     const el = mutation.target;
+                    if (!loopGuard.allowReaction(el)) return;
                     try {
                         if (el && el.closest && el.closest('.navigation-container .navigation-tree')) pageCases.forceLessonsTocDark1(el);
                     } catch (e22) { }
@@ -1247,6 +1275,7 @@
                 }
             });
         });
+        loopGuard.whenStopped(function () { observer.disconnect(); });
         observer.observe(root, {
             attributes: true,
             // Only style changes are handled above; class changes would wake the observer for nothing.
@@ -1258,6 +1287,7 @@
     }
 
     function pollOverrideDynamicStyles() {
+        if (loopGuard.isStopped()) return;
         overrideDynamicStyles(document);
         document.querySelectorAll('iframe').forEach(function (iframe) {
             try {
@@ -1346,7 +1376,7 @@
     // Shared by the late-shadow and iframe walks below. Only their tree walkers differ.
     function processShadowCandidate(node) {
         if (!node || node.nodeType !== 1 || !node.tagName) return;
-        if (!node.tagName.toLowerCase().startsWith('d2l-')) return;
+        if (!isShadowHostCandidate(node)) return;
         if (shouldExcludeElement(node) || isInsideExcludedContainer(node)) return;
         if (node.shadowRoot) injectStylesIntoShadowRoot(node.shadowRoot, node);
         else handleShadowHostCandidate(node);

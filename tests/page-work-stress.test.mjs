@@ -236,8 +236,15 @@ function smartRoomGlobals(document, clock, enabled) {
         DTUAfterDarkSmartRoomLinkerDeps: {
             isFeatureFlagEnabled: () => enabled.value,
             isTopWindow: () => true,
-            featureSmartRoomLinkerKey: 'dtuAfterDarkFeatureSmartRoomLinker'
-        }
+            featureSmartRoomLinkerKey: 'dtuAfterDarkFeatureSmartRoomLinker',
+            featureSmartCourseLinkerKey: 'dtuAfterDarkFeatureCourseLinks',
+            getExtensionUrl: (path) => path,
+            isDarkModeEnabled: () => true
+        },
+        fetch: () => Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({ courses: { '02451': { n: 'Introduction to Machine Learning' } } })
+        })
     };
 }
 

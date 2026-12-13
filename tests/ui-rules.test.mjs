@@ -103,7 +103,8 @@ test('a missing DTU page element is warned once, only if still missing 5 s later
     const block = src.match(/    var _warnedMissingAnchors = \{\};[\s\S]*?\n    \};\n/)[0];
     const timers = [];
     const warned = [];
-    const ctx = vm.createContext({ globalThis: {}, setTimeout: (fn, ms) => timers.push([fn, ms]), console: { warn: (m) => warned.push(m) } });
+    const recorded = [];
+    const ctx = vm.createContext({ globalThis: {}, setTimeout: (fn, ms) => timers.push([fn, ms]), console: { warn: (m) => warned.push(m) }, recordRecentProblem: (t) => recorded.push(t) });
     ctx.globalThis = ctx;
     vm.runInContext(block, ctx);
     const warn = ctx.DTUAfterDarkWarnMissingAnchor;
@@ -116,4 +117,5 @@ test('a missing DTU page element is warned once, only if still missing 5 s later
     timers.forEach(([fn]) => fn());
     assert.equal(warned.length, 1);
     assert.match(warned[0], /Course map: page element not found \(row\)/);
+    assert.deepEqual(recorded, ['Course map: page element not found (row)'], 'kept for the bug report mail');
 });

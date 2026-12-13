@@ -47,6 +47,8 @@
     var insertKurserExamDate = _settingsBridge.insertKurserExamDate;
     var scheduleSmartRoomLinkerScan = _settingsBridge.scheduleSmartRoomLinkerScan;
     var removeSmartRoomLinks = _settingsBridge.removeSmartRoomLinks;
+    var scheduleSmartCourseLinkerScan = _settingsBridge.scheduleSmartCourseLinkerScan;
+    var removeSmartCourseLinks = _settingsBridge.removeSmartCourseLinks;
     var insertContentButtons = _settingsBridge.insertContentButtons;
     var startContentButtonBootstrap = _settingsBridge.startContentButtonBootstrap;
     var removeContentButtons = _settingsBridge.removeContentButtons;
@@ -56,6 +58,9 @@
     var insertLibraryNavDropdown = _settingsBridge.insertLibraryNavDropdown;
     var removeLibraryNavDropdown = _settingsBridge.removeLibraryNavDropdown;
     var runLessonsBulkDownloadChecks = _settingsBridge.runLessonsBulkDownloadChecks;
+    var runLearnDraftChecks = _settingsBridge.runLearnDraftChecks;
+    var runLearnPlaceChecks = _settingsBridge.runLearnPlaceChecks;
+    var stopLearnPlace = _settingsBridge.stopLearnPlace;
     var showContentShortcutOverridesModal = _settingsBridge.showContentShortcutOverridesModal;
     var getAccentThemeId = _settingsBridge.getAccentThemeId;
     var getAccentCustomHex = _settingsBridge.getAccentCustomHex;
@@ -68,6 +73,17 @@
     var markExt = _settingsBridge.markExt;
     var showPausedUrlRulesModal = _settingsPause.showPausedUrlRulesModal;
     var createAfterDarkDisclaimerFooter = _settingsFooter.createAfterDarkDisclaimerFooter;
+
+    function settingsFilterWords(query) {
+        return String(query || '').toLowerCase().split(/\s+/).filter(Boolean);
+    }
+
+    function settingsRowMatchesFilter(title, desc, categoryLabel, query) {
+        var words = settingsFilterWords(query);
+        if (!words.length) return true;
+        var haystack = (String(title || '') + ' ' + String(desc || '') + ' ' + String(categoryLabel || '')).toLowerCase();
+        return words.every(function (word) { return haystack.indexOf(word) !== -1; });
+    }
 
     function applyFeatureToggleImmediately(featureKey, enabled) {
         var featureKeys = getFeatureKeys();
@@ -113,6 +129,13 @@
                 removeSmartRoomLinks();
             }
         }
+        if (featureKey === featureKeys.courseLinks) {
+            if (enabled) {
+                scheduleSmartCourseLinkerScan(null, 140);
+            } else {
+                removeSmartCourseLinks();
+            }
+        }
         if (featureKey === featureKeys.contentShortcut && window.location.hostname === 'learn.inside.dtu.dk') {
             if (enabled) {
                 insertContentButtons();
@@ -140,8 +163,18 @@
                 removeLibraryNavDropdown();
             }
         }
+        if (featureKey === featureKeys.learnPlace && window.location.hostname === 'learn.inside.dtu.dk') {
+            if (enabled) {
+                runLearnPlaceChecks();
+            } else {
+                stopLearnPlace();
+            }
+        }
         if (featureKey === featureKeys.learnLessonsBulkDownload && window.location.hostname === 'learn.inside.dtu.dk') {
             try { runLessonsBulkDownloadChecks(); } catch (eLbd0) { }
+        }
+        if (featureKey === featureKeys.learnDrafts && window.location.hostname === 'learn.inside.dtu.dk') {
+            runLearnDraftChecks();
         }
     }
 
@@ -172,6 +205,7 @@
     function showSettingsModal() {
         if (!isTopWindow()) return;
         hideSettingsModal();
+        globalThis.DTUAfterDarkDom.markNewLabelSeen('dtuDarkModeOnboardingHintSeenV2');
 
         var isDark = isDarkModeEnabled();
         var featureKeys = getFeatureKeys();
@@ -242,8 +276,10 @@
         [
             { id: 'feature-content-shortcut-toggle', key: featureKeys.contentShortcut },
             { id: 'feature-learn-nav-resource-links-toggle', key: featureKeys.learnNavResourceLinks },
+            { id: 'feature-learn-place-toggle', key: featureKeys.learnPlace },
             { id: 'library-dropdown-toggle', key: featureKeys.libraryDropdown },
             { id: 'feature-lessons-bulk-download-toggle', key: featureKeys.learnLessonsBulkDownload },
+            { id: 'feature-learn-drafts-toggle', key: featureKeys.learnDrafts },
             { id: 'feature-campusnet-gpa-tools-toggle', key: featureKeys.campusnetGpaTools },
             { id: 'feature-studyplan-exam-schedule-toggle', key: featureKeys.studyplanExamSchedule },
             { id: 'feature-participant-intel-toggle', key: featureKeys.participantIntel },
@@ -254,7 +290,9 @@
             { id: 'feature-textbook-links-toggle', key: featureKeys.textbookLinks },
             { id: 'feature-kurser-course-eval-toggle', key: featureKeys.kurserCourseEval },
             { id: 'feature-kurser-course-map-toggle', key: featureKeys.kurserCourseMap },
-            { id: 'feature-smart-room-linker-toggle', key: featureKeys.smartRoomLinker }
+            { id: 'feature-smart-room-linker-toggle', key: featureKeys.smartRoomLinker },
+            { id: 'feature-course-links-toggle', key: featureKeys.courseLinks },
+            { id: 'feature-due-date-labels-toggle', key: featureKeys.dueDateLabels }
         ].forEach(function (ft) {
             if (!ft.key) return;
             toggleHandlers[ft.id] = {
@@ -284,10 +322,12 @@
             },
             {
                 id: 'interface', label: 'Shortcuts & Navigation', desc: 'Quick links, nav entries, and shortcut actions', items: [
-                    { tid: 'feature-learn-nav-resource-links-toggle', title: 'Navigation Quick Links', desc: 'Adds Panopto and CampusNet to Student Resources, listed first with Final Grades, Student Email and Course Evaluation' },
+                    { tid: 'feature-learn-nav-resource-links-toggle', title: 'Navigation Quick Links', desc: 'Adds Panopto and CampusNet to Student Resources, listed first with Final Grades, Student Email and Course Evaluation, and Course description first in My Course' },
                     { tid: 'feature-content-shortcut-toggle', title: 'Content Shortcut', desc: 'Adds a direct Content button to each course card' },
+                    { tid: 'feature-learn-place-toggle', title: 'Remember Content Place', desc: 'Coming back to a course Content page restores your open folders and scroll position' },
                     { tid: 'library-dropdown-toggle', title: 'Library', desc: 'Quick links and live events/news from DTU Library' },
-                    { tid: 'feature-smart-room-linker-toggle', title: 'Room links', desc: 'Turn room mentions into MazeMap links (click-to-resolve)' }
+                    { tid: 'feature-smart-room-linker-toggle', title: 'Room links', desc: 'Turn room mentions into MazeMap links (click-to-resolve)' },
+                    { tid: 'feature-course-links-toggle', title: 'Course links', desc: 'Turn course numbers in Learn and CampusNet text into links to kurser.dtu.dk, with the course title on hover' }
                 ]
             },
             {
@@ -302,7 +342,9 @@
             {
                 id: 'study-tools', label: 'Study Tools', desc: 'Academic planning features', items: [
                     { tid: 'feature-campusnet-gpa-tools-toggle', title: 'GPA Calculator', desc: 'Weighted grade average on CampusNet' },
-                    { tid: 'feature-studyplan-exam-schedule-toggle', title: 'Exam Schedule', desc: 'A button in the Study Planner tab row that lists your exam dates and the days between them, and an Exam date row on kurser.dtu.dk course pages' },
+                    { tid: 'feature-studyplan-exam-schedule-toggle', title: 'Exam Schedule', desc: 'A button in the Study Planner tab row that lists your exam dates and the days between them, and an Exam date row on kurser.dtu.dk course pages (including whether a course shares a slot or exam day with your plan)' },
+                    { tid: 'feature-due-date-labels-toggle', title: 'Due date labels', desc: 'Adds wording like "Due in 2 days" next to due dates in assignment, quiz and content lists on DTU Learn' },
+                    { tid: 'feature-learn-drafts-toggle', title: 'Saved Drafts', desc: 'Keeps discussion replies and assignment comments you type on DTU Learn in this browser until you post them, and puts them back after a sign-out. Turning it off deletes saved drafts.' },
                 ]
             },
             {
@@ -409,7 +451,16 @@
             + '.dtu-tog-sl::before{content:"";position:absolute;height:16px;width:16px;left:3px;bottom:3px;'
             + 'background:#fff !important;border-radius:50%;transition:transform .2s}'
             + '.dtu-tog input:checked+.dtu-tog-sl{background:var(--dtu-am-accent) !important;background-color:var(--dtu-am-accent) !important}'
-            + '.dtu-tog input:checked+.dtu-tog-sl::before{transform:translateX(18px)}';
+            + '.dtu-tog input:checked+.dtu-tog-sl::before{transform:translateX(18px)}'
+            + '.dtu-am-filter-wrap{position:sticky;top:-20px;z-index:2;padding:20px 0 10px;margin:-20px 0 2px;'
+            + 'background:var(--dtu-am-content-bg) !important}'
+            + '.dtu-am-filter-input{width:100%;padding:8px 10px;border-radius:8px;'
+            + 'border:1px solid var(--dtu-am-border) !important;background:var(--dtu-am-input-bg) !important;'
+            + 'background-color:var(--dtu-am-input-bg) !important;color:var(--dtu-am-text) !important;font-size:12px}'
+            + '.dtu-am-filter-input:focus{outline:none;border-color:var(--dtu-am-accent) !important;'
+            + 'box-shadow:0 0 0 3px var(--dtu-am-accent-ring) !important}'
+            + '.dtu-am-filter-input:focus-visible{outline:2px solid var(--dtu-am-text) !important;outline-offset:2px !important}'
+            + '.dtu-am-filter-empty{display:none;font-size:12px;line-height:1.45;color:var(--dtu-am-muted) !important;padding:14px 0}';
 
         var overlay = document.createElement('div');
         overlay.className = 'dtu-settings-modal-overlay';
@@ -446,25 +497,7 @@
                 closeFromUser();
                 return;
             }
-            if (e.key !== 'Tab') return;
-            var focusables = Array.prototype.filter.call(
-                modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'),
-                function (el) { return el.getClientRects().length > 0 || el === document.activeElement; }
-            );
-            if (!focusables.length) { e.preventDefault(); modal.focus(); return; }
-            var first = focusables[0];
-            var last = focusables[focusables.length - 1];
-            var active = document.activeElement;
-            if (!modal.contains(active)) {
-                e.preventDefault();
-                (e.shiftKey ? last : first).focus();
-            } else if (e.shiftKey && (active === first || active === modal)) {
-                e.preventDefault();
-                last.focus();
-            } else if (!e.shiftKey && active === last) {
-                e.preventDefault();
-                first.focus();
-            }
+            globalThis.DTUAfterDarkDom.keepTabInside(modal, e);
         };
         document.addEventListener('keydown', _settingsModalKeyHandler, true);
         _settingsModalScrollLock = { html: document.documentElement.style.overflow, body: document.body.style.overflow };
@@ -506,13 +539,35 @@
         markExt(contentArea);
         contentArea.className = 'dtu-am-content';
 
+        var filterInput = null;
+        var filterEmptyEl = null;
+        var filterWrap = document.createElement('div');
+        markExt(filterWrap);
+        filterWrap.className = 'dtu-am-filter-wrap';
+        filterInput = document.createElement('input');
+        markExt(filterInput);
+        filterInput.type = 'search';
+        filterInput.id = 'dtu-am-filter-input';
+        filterInput.className = 'dtu-am-filter-input';
+        filterInput.setAttribute('aria-label', 'Filter settings');
+        filterInput.setAttribute('data-dtu-settings-filter', '1');
+        filterInput.placeholder = 'Filter settings';
+        filterInput.value = '';
+        filterInput.addEventListener('input', applySettingsFilter);
+        filterInput.addEventListener('search', applySettingsFilter);
+        filterWrap.appendChild(filterInput);
+        contentArea.appendChild(filterWrap);
+
         var panels = {};
         var navItems = [];
         var firstCat = null;
         var renderedToggleInputByTid = {};
+        var filterableRows = [];
+        var activeCatId = null;
 
         categories.forEach(function (cat) {
             if (!firstCat) firstCat = cat.id;
+            if (cat.id === firstCat) activeCatId = cat.id;
 
             var navItem = document.createElement('div');
             markExt(navItem);
@@ -601,6 +656,7 @@
                     rowT.appendChild(infoT);
                     rowT.appendChild(actionsT);
                     panel.appendChild(rowT);
+                    filterableRows.push({ row: rowT, panel: panel, title: item.title, desc: modeDesc[modeNow], categoryLabel: cat.label });
                     return;
                 }
                 if (item && item.kind === 'accent-theme') {
@@ -696,6 +752,7 @@
                     row0.appendChild(info0);
                     row0.appendChild(actions0);
                     panel.appendChild(row0);
+                    filterableRows.push({ row: row0, panel: panel, title: item.title, desc: item.desc, categoryLabel: cat.label });
                     return;
                 }
 
@@ -783,14 +840,46 @@
                 row.appendChild(info);
                 row.appendChild(actions);
                 panel.appendChild(row);
+                filterableRows.push({ row: row, panel: panel, title: item.title, desc: item.desc, categoryLabel: cat.label });
             });
 
             panels[cat.id] = panel;
             contentArea.appendChild(panel);
         });
 
+        function applySettingsFilter() {
+            var query = filterInput ? String(filterInput.value || '') : '';
+            var filtering = query.trim() !== '';
+            if (!filtering) {
+                filterableRows.forEach(function (entry) { entry.row.style.display = ''; });
+                if (filterEmptyEl) filterEmptyEl.style.display = 'none';
+                showCat(activeCatId);
+                return;
+            }
+            var visibleCount = 0;
+            filterableRows.forEach(function (entry) {
+                var matches = settingsRowMatchesFilter(entry.title, entry.desc, entry.categoryLabel, query);
+                entry.row.style.display = matches ? '' : 'none';
+                entry.visible = matches;
+                if (matches) visibleCount++;
+            });
+            Object.keys(panels).forEach(function (id) {
+                var panel = panels[id];
+                if (!panel) return;
+                var anyVisible = filterableRows.some(function (entry) { return entry.panel === panel && entry.visible; });
+                panel.classList.toggle('dtu-active', anyVisible);
+                panel.style.display = anyVisible ? 'block' : 'none';
+            });
+            if (filterEmptyEl) {
+                filterEmptyEl.style.display = visibleCount === 0 ? '' : 'none';
+                if (visibleCount === 0) filterEmptyEl.textContent = 'No settings match "' + query.trim() + '".';
+            }
+            try { contentArea.scrollTop = 0; } catch (eFilterScroll) { }
+        }
+
         function showCat(catId) {
             if (!catId) return;
+            activeCatId = catId;
             navItems.forEach(function (n) {
                 var on = n.getAttribute('data-cat') === catId;
                 n.classList.toggle('dtu-active', on);
@@ -810,6 +899,9 @@
             function activate(e) {
                 try { if (e) e.preventDefault(); } catch (e0) { }
                 try { if (e) e.stopPropagation(); } catch (e1) { }
+                if (filterInput) filterInput.value = '';
+                filterableRows.forEach(function (entry) { entry.row.style.display = ''; });
+                if (filterEmptyEl) filterEmptyEl.style.display = 'none';
                 showCat(navItem.getAttribute('data-cat'));
             }
             navItem.addEventListener('pointerdown', activate);
@@ -819,6 +911,12 @@
                 if (e.key === 'Enter' || e.key === ' ') activate(e);
             });
         });
+
+        filterEmptyEl = document.createElement('div');
+        markExt(filterEmptyEl);
+        filterEmptyEl.className = 'dtu-am-filter-empty';
+        filterEmptyEl.style.display = 'none';
+        contentArea.appendChild(filterEmptyEl);
 
         contentArea.appendChild(createAfterDarkDisclaimerFooter());
         container.appendChild(sidebar);

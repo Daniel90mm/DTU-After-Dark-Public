@@ -23,7 +23,9 @@
     const _studentDeadlinesCache = { course: null, exam: null, exchange: null };
 
     // "<span class='deadline'>dec 01, 2026</span> for Fall 2027" on each university. One
-    // lane per term, dated by the deadline most universities give for it.
+    // lane per term. The date most universities give is "Application"; another date that at
+    // least 3 give is kept too, with its count (11 Dec 2026: Fall 2027 had dec 01 at 175 and
+    // feb 01 at 33 universities, and keeping only the first said no deadline was left).
     function parseExchangeDeadlineGroups(universities) {
         const counts = Object.create(null);
         (Array.isArray(universities) ? universities : []).forEach((u) => {
@@ -37,16 +39,22 @@
                 counts[key] = (counts[key] || 0) + 1;
             }
         });
-        const best = Object.create(null);
+        const byTerm = Object.create(null);
         Object.keys(counts).forEach((key) => {
             const term = key.split('|')[0];
-            if (!best[term] || counts[key] > counts[best[term]]) best[term] = key;
+            (byTerm[term] = byTerm[term] || []).push({ ts: Number(key.split('|')[1]), count: counts[key] });
         });
-        return Object.keys(best).map((term) => {
-            const ts = Number(best[term].split('|')[1]);
+        return Object.keys(byTerm).map((term) => {
+            const dates = byTerm[term].sort((a, b) => b.count - a.count);
+            const main = dates[0];
+            const kept = dates.filter((d) => d === main || d.count >= 3).sort((a, b) => a.ts - b.ts);
             return {
                 heading: 'Exchange ' + term,
-                items: [{ label: 'Application', startIso: new Date(ts).toISOString().slice(0, 10), startTs: ts, endIso: null, endTs: null, raw: 'Exchange application deadline for ' + term }]
+                items: kept.map((d) => ({
+                    label: d === main ? 'Application' : 'Application, ' + d.count + ' universities',
+                    startIso: new Date(d.ts).toISOString().slice(0, 10), startTs: d.ts, endIso: null, endTs: null,
+                    raw: 'Exchange application deadline for ' + term + (d === main ? '' : ' at ' + d.count + ' partner universities')
+                }))
             };
         });
     }

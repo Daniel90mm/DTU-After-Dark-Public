@@ -7,6 +7,7 @@
     // The grade rows seen on the last visit, so a grade that arrived since gets a "New" mark once.
     var GRADES_SEEN_STORAGE_KEY = 'dtuCampusnetGradesSeenV1';
     var NEW_GRADES_MAX = 8;
+    var PLANNED_GRADE_NEW_KEY = 'dtuAfterDarkPlannedGradeAdded'; // New label on Add planned grade until first used
     var _newGradeKeys = null;
     var DANISH_GRADES = [12, 10, 7, 4, 2, 0, -3];
 
@@ -41,6 +42,18 @@
 
     function getCampusnetGradesTable() {
         return document.querySelector('table.gradesList');
+    }
+
+    // True once every grade row is in the DOM. CampusNet puts its scripts at the end of the
+    // page, so DOMContentLoaded comes long after the table is on screen and rows drawn then
+    // push the page down (layout shift, 2026-12-02). The parser has closed the table as soon
+    // as anything follows it.
+    function isGradesTableComplete() {
+        if (document.readyState !== 'loading') return true;
+        for (var node = getCampusnetGradesTable(); node && node !== document.body; node = node.parentNode) {
+            if (node.nextSibling) return true;
+        }
+        return false;
     }
 
     function normalizeCampusnetGradeCellText(text) {
@@ -275,7 +288,8 @@
             ? 'Include this course again in GPA and ECTS calculations'
             : 'Ignore this course in GPA and ECTS calculations';
         if (btn.title !== title) btn.title = title;
-        setCampusnetGpaAttribute(btn, 'aria-label', excluded ? 'Include this course in GPA again' : 'Exclude this course from GPA');
+        // The name starts with the visible word, so voice control ("click Hide") finds it.
+        setCampusnetGpaAttribute(btn, 'aria-label', excluded ? 'Back: include this course in GPA again' : 'Hide this course from GPA');
         // The base accent at reduced opacity was ~1.3:1 on the dark rows;
         // the soft accent is the dark-surface text accent used elsewhere.
         var fg = isDarkMode()
@@ -420,7 +434,7 @@
     // saved as seen on the same visit. The first visit only saves. More than NEW_GRADES_MAX new
     // rows, or every row new, means CampusNet changed how it writes rows, not that grades arrived.
     function markNewCampusnetGrades(entries) {
-        if (document.readyState === 'loading' || !entries.length) return;
+        if (!isGradesTableComplete() || !entries.length) return;
         var keys = campusnetGradeSeenKeys(entries);
         if (_newGradeKeys === null) {
             _newGradeKeys = new Set();
@@ -625,10 +639,11 @@
         }
         // The extension starts while CampusNet still parses the grades table; a
         // GPA drawn then counts only the rows so far and is never redrawn.
-        if (document.readyState === 'loading') return;
+        if (!isGradesTableComplete()) return;
         var table = getCampusnetGradesTable();
         syncCampusnetActualGradeExclusionControls();
-        if (!table) globalThis.DTUAfterDarkWarnMissingAnchor && globalThis.DTUAfterDarkWarnMissingAnchor('CampusNet GPA', 'table.gradesList', function () { return !getCampusnetGradesTable(); });
+        // Only the grades page has this table: the other CampusNet pages (course front page) are not a changed page.
+        if (!table && isCampusnetGradesPage()) globalThis.DTUAfterDarkWarnMissingAnchor && globalThis.DTUAfterDarkWarnMissingAnchor('CampusNet GPA', 'table.gradesList', function () { return !getCampusnetGradesTable(); });
         if (table) syncGradingWatchNote(table);
         if (!table || table.querySelector('.gpa-row')) return;
 
@@ -935,7 +950,7 @@
             });
             return;
         }
-        if (document.readyState === 'loading') return;
+        if (!isGradesTableComplete()) return;
         var table = getCampusnetGradesTable();
         if (!table || table.querySelector('.gpa-sim-add-row')) return;
 
@@ -967,6 +982,8 @@
         label.setAttribute('data-dtu-ext', '1');
         label.textContent = 'Add planned grade';
         addBtn.appendChild(label);
+        var isNew = globalThis.DTUAfterDarkDom.newLabel(PLANNED_GRADE_NEW_KEY); // until the first planned grade
+        if (isNew) addBtn.appendChild(isNew);
         var dark = isDarkMode();
         var restingBorder = dark ? '#505050' : '#b8b8b8';
         var accentMark = dark ? 'var(--dtu-ad-accent-mark-dark, #ff6b6b)' : 'var(--dtu-ad-accent-mark-light, #990000)';
@@ -991,6 +1008,7 @@
         });
         addBtn.addEventListener('click', function (e) {
             e.preventDefault();
+            globalThis.DTUAfterDarkDom.markNewLabelSeen(PLANNED_GRADE_NEW_KEY);
             // Always switched back on: left off, the page observer ignores every later change
             // and new CampusNet content stays light until reload.
             setSuppressHeavyWork(true);
@@ -1076,7 +1094,19 @@
     }
 
     if (isCampusnetGradesPage()) {
-        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startCampusnetGradesPage);
+        if (document.readyState === 'loading') {
+            // Draw in the same task that closes the table, before the browser paints it.
+            var tableWatch = new MutationObserver(function () {
+                if (!isGradesTableComplete()) return;
+                tableWatch.disconnect();
+                startCampusnetGradesPage();
+            });
+            tableWatch.observe(document.documentElement, { childList: true, subtree: true });
+            document.addEventListener('DOMContentLoaded', function () {
+                tableWatch.disconnect();
+                startCampusnetGradesPage();
+            });
+        }
         else startCampusnetGradesPage();
     }
 })();

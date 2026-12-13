@@ -15,6 +15,13 @@
         return !!entry && /^contentservice$/i.test(entry.type) && /:video:/i.test(entry.url);
     }
 
+    // A SCORM package (an interactive lesson, often Articulate Rise) uploaded to Brightspace's content
+    // service. Its TOC URL names the region, tenant and content id.
+    var SCORM_URL_RE = /^d2l:brightspace:content:([a-z0-9-]+):([^:]+):scorm:([^/]+)/i;
+    function isScorm(entry) {
+        return !!entry && /^contentservice$/i.test(entry.type) && SCORM_URL_RE.test(entry.url);
+    }
+
     function isFileVideo(entry) {
         return !!entry && /^file$/i.test(entry.type) && VIDEO_EXT_RE.test(entry.url);
     }
@@ -66,6 +73,22 @@
         return { auth: auth, base: base, query: query, allowed: p.allowDownload !== false, bytes: bytes > 0 ? bytes : null, ext: String((rev && rev.extension) || '.mp4') };
     }
 
+    // The signed link to a SCORM package's original ZIP, the one the teacher uploaded. The files API
+    // that hosted videos use answers 404 for SCORM, so the record is found from the TOC URL.
+    async function scormLink(ou, topicId, tocUrl) {
+        var m = SCORM_URL_RE.exec(String(tocUrl || ''));
+        if (!m) return { ok: false, reason: 'not-scorm' };
+        var auth = await bearer();
+        var base = 'https://api.' + m[1] + '.content-service.brightspace.com/api/' + encodeURIComponent(m[2]) + '/content/' + encodeURIComponent(m[3]) + '/revisions/latest';
+        var query = '?contextType=topic&contextId=' + encodeURIComponent(topicId + ':' + ou);
+        var res = await getJson(base + '/resources' + query + '&resourceTypes=original:signed-urls&disposition=attachment', auth);
+        var signed = res && res['original:signed-urls'];
+        if (Array.isArray(signed)) signed = signed[0];
+        var url = signed && String(signed.value || '');
+        if (!url || !BRIGHTSPACE_RE.test(url)) return { ok: false, reason: 'no-scorm-link' };
+        return { ok: true, url: url };
+    }
+
     // Bytes of one video topic, or null when unknown; 0 for a hosted video the teacher does not let
     // students download (it is not saved, so it adds nothing).
     function videoSize(ou, topicId, entry) {
@@ -93,9 +116,10 @@
     // Count and total size of the videos among topic entries ({topicId, entry}), one request at a
     // time. unknown: videos whose size could not be read.
     async function summarize(ou, items) {
-        var out = { count: 0, bytes: 0, unknown: 0 };
+        var out = { count: 0, bytes: 0, unknown: 0, scorm: 0 };
         for (var i = 0; i < items.length; i++) {
             var entry = items[i].entry;
+            if (isScorm(entry)) { out.scorm++; continue; }
             if (!isHostedVideo(entry) && !isFileVideo(entry)) continue;
             var size = await videoSize(ou, items[i].topicId, entry);
             if (size === 0) continue;
@@ -112,12 +136,19 @@
         return Math.max(1, Math.round(bytes / 1e3)) + ' KB';
     }
 
-    // "3 videos, 410 MB" for a section's meta line, '' without videos.
+    // "3 videos, 410 MB" for a section's meta line, then "1 interactive lesson" (a SCORM package; its size cannot be read
+    // without downloading it), '' with neither.
     function describe(summary) {
-        if (!summary || !summary.count) return '';
-        var text = summary.count + ' video' + (summary.count === 1 ? '' : 's');
-        if (summary.bytes) return text + ', ' + (summary.unknown ? 'over ' : '') + formatSize(summary.bytes);
-        return text + ', size unknown';
+        if (!summary) return '';
+        var parts = [];
+        if (summary.count) {
+            var text = summary.count + ' video' + (summary.count === 1 ? '' : 's');
+            if (summary.bytes) text += ', ' + (summary.unknown ? 'over ' : '') + formatSize(summary.bytes);
+            else text += ', size unknown';
+            parts.push(text);
+        }
+        if (summary.scorm) parts.push(summary.scorm + ' interactive lesson' + (summary.scorm === 1 ? '' : 's'));
+        return parts.join(', ');
     }
 
     // Videos are not put in the ZIP: the ZIP is built in memory, and a few lectures of 1 GB or more
@@ -145,14 +176,17 @@
         return { ok: true, url: url };
     }
 
-    // video: {url, name} for a file video or {orgUnitId, topicId, name} for a hosted one.
+    // video: {url, name} for a file video, {orgUnitId, topicId, name} for a hosted one, plus
+    // scormUrl (its TOC URL) for a SCORM package.
     async function saveVideo(video) {
         try {
             if (video.url) {
                 clickDownload(new URL(video.url, origin()).href, video.name);
                 return { ok: true };
             }
-            var link = await hostedVideoLink(video.orgUnitId, video.topicId);
+            var link = video.scormUrl
+                ? await scormLink(video.orgUnitId, video.topicId, video.scormUrl)
+                : await hostedVideoLink(video.orgUnitId, video.topicId);
             if (link.ok) clickDownload(link.url, video.name);
             return link;
         } catch (e) {
@@ -163,6 +197,7 @@
     globalThis.DTUAfterDarkLessonsBulkVideo = {
         isHostedVideo: isHostedVideo,
         isFileVideo: isFileVideo,
+        isScorm: isScorm,
         videoSize: videoSize,
         summarize: summarize,
         formatSize: formatSize,

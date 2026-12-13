@@ -40,15 +40,25 @@ This repo is still centered around a large content script, but the runtime bound
 - `darkmode.learn-accent-shell.js`
   - Extracted DTU Learn accent shell.
   - Owns accent-band forcing, Learn badge/counter accent treatment, mobile-nav shell styling, and legacy LMS cleanup.
+- `darkmode.learn-place.js`
+  - DTU Learn Content place memory: per course, the open folders and scroll positions on the Content page, restored on the next visit.
+  - Stores only numeric course and unit ids plus scroll numbers, in extension storage with a site localStorage cache.
 - `darkmode.learn-shell.js`
   - Extracted DTU Learn shell extras.
   - Owns Mojangles header branding, the first-run settings onboarding hint, and the dev-only context-capture helper.
+- `darkmode.learn-tab-title.js`
+  - Standalone DTU Learn tab-title module.
+  - Owns moving the course code to the front of the browser tab title, and following titles D2L changes later without a reload.
+- `darkmode.learn-drafts.js`
+  - Extracted DTU Learn saved-drafts module.
+  - Owns autosaving discussion replies and assignment comments typed into `d2l-htmleditor` rich text editors (their TinyMCE iframe bodies included) and into plain textareas or contenteditables on discussion and assignment pages, in extension storage (`dtuAfterDarkLearnDraftsV1`) only. Drafts are put back into the empty editor at once with a quiet restored note (gone at the next save), deleted on post, on editor emptying, after 30 days, and when the Saved Drafts toggle goes off. Quiz and survey pages are excluded.
 - `darkmode.settings.js`
   - Extracted standalone DTU Learn settings shell.
-  - Owns the settings modal, paused-URL manager modal, disclaimer/footer actions, and immediate settings application UI.
+  - Owns the settings modal (with a filter box over the settings rows), paused-URL manager modal, disclaimer/footer actions, and immediate settings application UI.
 - `darkmode.smart-room-linker.js`
   - Extracted shared MazeMap smart-room linker shell and engine.
   - Owns site-wide room-text detection, MazeMap link injection, tooltip/loading state, and shadow/html-block rescans.
+  - Also owns course-number links on DTU Learn and CampusNet: a course code in the bundled `course-map-data.json` catalogue becomes a link to its kurser.dtu.dk page with the course title on hover, behind the Course links toggle.
 - `darkmode.host-shells.js`
   - Extracted shared non-Learn host shell styling module.
   - Owns CampusNet shell restyling, evaluering chart-shell fixes, and the student-portal shell styling boundary.
@@ -65,6 +75,9 @@ This repo is still centered around a large content script, but the runtime bound
 - `darkmode.deadlines.js`
   - Extracted DTU Learn deadlines widget shell.
   - Owns the homepage widget shell, cache/refresh state, source links, collapse state, and admin toggles for deadlines/search.
+- `darkmode.due-date-labels.js`
+  - DTU Learn due date labels in lists.
+  - Owns appending "Due in 2 days" wording next to due dates in assignment rows (`.d2l-dates-text`), the quiz list table (Due, End and Availability columns) and content items (`.due-date-container`), reusing the timeline formatter; gated by the Due date labels feature flag.
 - `darkmode.deadlines.timeline.js`
   - DTU Learn deadline timeline drawing.
   - Owns the month axis, Today pill, period rows, lanes, bars, diamonds and mark label placement.
@@ -80,6 +93,8 @@ This repo is still centered around a large content script, but the runtime bound
 - `darkmode.kurser-course-map.js`
   - `kurser.dtu.dk` Course map: prerequisite parsing (also used by `scripts/build-course-map-data.mjs`), the map graph, the "Course map" row with its "Show map" button, and the popover.
   - Reads `course-map-data.json` (built by `scripts/crawl-course-prerequisites.mjs` then `scripts/build-course-map-data.mjs`, once per semester). Courses a current course lists that are no longer in the catalogue are read from the newest older catalogue year that has them (back to 2016-2017) and carry `y`, the last year listed; they never count as courses that build on a current one.
+- `darkmode.kurser-exam-date.js`
+  - `kurser.dtu.dk` Exam date row and the fits-your-plan lines: a shared teaching slot line in DTU's Schedule value cell and a same-day or one-day-away line under the affected exam line, comparing through the plan snapshot (`dtuAfterDarkPlanV1`) the Study Planner page saved.
 - `darkmode.textbooks.js`
   - Shared textbook-links module for `kurser.dtu.dk` and DTU Learn.
   - Owns kurser literature detection, citation parsing, FindIt/Google Books link injection, and the Learn course-page ISBN/title book-finder bars, behind one feature flag.
@@ -88,7 +103,7 @@ This repo is still centered around a large content script, but the runtime bound
   - Owns the control lifecycle, section-tree parsing, legacy/API fallback resolution, file discovery, and bundled/native download flow.
 - `darkmode.studyplan-exam-schedule-core.js`
   - Pure Study Planner exam-schedule logic, no DOM writes.
-  - Parses DTU's exam table, kurser.dtu.dk exam fields and planner periods; resolves one outcome per course (suggested, agreed with teacher, no exam, not confirmed); merges stored student entries; computes gaps between exams.
+  - Parses DTU's exam table, kurser.dtu.dk exam fields and planner periods; resolves one outcome per course (suggested, agreed with teacher, no exam, not confirmed); merges stored student entries; computes gaps between exams; builds the plan snapshot and the fits-your-plan lines for kurser.dtu.dk.
 - `darkmode.studyplan-exam-schedule.styles.js`
   - Study Planner exam-schedule stylesheet and theme tokens.
   - Owns the dialog CSS text and the light/dark tokens applied to the panel and button.
@@ -96,7 +111,7 @@ This repo is still centered around a large content script, but the runtime bound
   - Study Planner exam-schedule date and format editor.
   - Owns the format list, the day/month/year fields, the several-days toggle, and the save/cancel/reset actions.
 - `darkmode.studyplan-exam-schedule.js`
-  - Study Planner exam-schedule UI: the period header button, the panel, the rows, and storage of student entries (`dtuAfterDarkExamScheduleV1`).
+  - Study Planner exam-schedule UI: the period header button, the panel, the rows, storage of student entries (`dtuAfterDarkExamScheduleV1`), and the plan snapshot (`dtuAfterDarkPlanV1`) saved from the planner page for kurser.dtu.dk.
 - `darkmode.participant-intel-ui.js`
   - Extracted CampusNet participant-intelligence UI shell.
   - Owns demographics, shared-history badges, profile history, and Retention Radar rendering.
@@ -143,15 +158,25 @@ This repo is still centered around a large content script, but the runtime bound
 - DTU Learn accent shell:
   - `darkmode.learn-accent-shell.js`
   - Accent-band forcing, Learn badge/counter accent treatment, mobile-nav shell styling, and legacy LMS cleanup.
+- DTU Learn Content place:
+  - `darkmode.learn-place.js`
+  - Per-course open folders and scroll positions on the Content/Lessons page, restored through the same toggles D2L shows (modern shadow toggle, legacy triangle).
 - DTU Learn shell extras:
   - `darkmode.learn-shell.js`
   - Mojangles header branding, first-run settings onboarding hint, and the dev-only context-capture helper.
+- DTU Learn tab titles:
+  - `darkmode.learn-tab-title.js`
+  - Browser tab title rewriting on DTU Learn (the course code moves to the front).
+- DTU Learn saved drafts:
+  - `darkmode.learn-drafts.js`
+  - Discussion reply and assignment comment autosave in extension storage, the automatic restore with its note, and deletion on post.
 - DTU Learn settings shell:
   - `darkmode.settings.js`
-  - Standalone settings modal, paused-URL rules UI, disclaimer/footer actions, and feature-toggle shell.
+  - Standalone settings modal, paused-URL rules UI, disclaimer/footer actions, feature-toggle shell, and settings filter.
 - Shared smart room linker:
   - `darkmode.smart-room-linker.js`
   - Site-wide room detection, MazeMap link generation, tooltip/loading state, and shadow/html-block rescans.
+  - Course-number detection on Learn and CampusNet (catalogue codes only), kurser.dtu.dk link generation, and the same shadow/html-block rescans.
 - Host shell styling:
   - `darkmode.host-shells.js`
   - CampusNet shell restyling, evaluering chart-shell fixes, and student-portal shell styling.
@@ -171,6 +196,8 @@ This repo is still centered around a large content script, but the runtime bound
   - Month axis, Today pill, period rows, lanes, bars, diamonds and mark label placement.
   - `darkmode.deadlines.js`
   - Homepage widget placement, source links, admin toggles, cache/refresh and collapse state.
+  - `darkmode.due-date-labels.js`
+  - Due date labels in assignment, quiz and content lists (reuses the timeline formatter exported from `darkmode.deadlines.timeline.js`).
 - Kurser course-widget shell:
   - `darkmode.kurser-widgets.js`
   - Grade-statistics fetching, rendering, and cleanup.
@@ -187,7 +214,8 @@ This repo is still centered around a large content script, but the runtime bound
   - `darkmode.studyplan-exam-schedule-core.js` (parsers, resolver, gaps)
   - `darkmode.studyplan-exam-schedule.styles.js` (stylesheet and theme tokens)
   - `darkmode.studyplan-exam-schedule.editor.js` (date and format editor)
-  - `darkmode.studyplan-exam-schedule.js` (button, panel, rows, storage)
+  - `darkmode.studyplan-exam-schedule.js` (button, panel, rows, storage, plan snapshot)
+  - `darkmode.kurser-exam-date.js` (kurser Exam date row and fits-your-plan lines)
 - Participant-intelligence UI shell:
   - `darkmode.participant-intel-ui.js`
   - CampusNet participant-page demographics, shared-history badges, profile history cards, and Retention Radar rendering.
@@ -246,6 +274,8 @@ When editing `darkmode.js`, start with `rg` on the feature entrypoint instead of
   - `darkmode.deadlines.js`
   - `insertDeadlinesHomepageWidget`
   - `buildTopDeadlines`
+  - `darkmode.due-date-labels.js`
+  - `annotateDueDateLabels`, `formatDueLabelText`, `findDueDate`
 - Bus:
   - `darkmode.bus.js`
   - `insertBusDisplay`
@@ -261,12 +291,21 @@ When editing `darkmode.js`, start with `rg` on the feature entrypoint instead of
   - `darkmode.learn-nav.js`
   - `insertDTULearnNavResourceLinks`
   - `removeDTULearnNavResourceLinks`
-  - `removeDTULearnHelpDropdown`
   - `insertSettingsNavItem`
+- DTU Learn Content place:
+  - `darkmode.learn-place.js`
+  - `runLearnPlaceChecks`, `stopLearnPlace`, `readModernFolders`, `readLegacyFolders`
 - DTU Learn shell extras:
   - `darkmode.learn-shell.js`
   - `insertMojanglesText`
   - `scheduleOnboardingHint`
+- DTU Learn tab titles:
+  - `darkmode.learn-tab-title.js`
+  - `courseFirstTitle`
+- DTU Learn saved drafts:
+  - `darkmode.learn-drafts.js`
+  - `collectDraftSurfaces`, `buildDraftKey`, `putDraft`, `deleteDraft`
+  - `runLearnDraftChecks`
 - DTU Learn accent shell:
   - `darkmode.learn-accent-shell.js`
   - `forceDTULearnAccentInRoot`
@@ -275,6 +314,7 @@ When editing `darkmode.js`, start with `rg` on the feature entrypoint instead of
 - Settings shell:
   - `darkmode.settings.js`
   - `showSettingsModal`
+  - `applySettingsFilter`
   - `showPausedUrlRulesModal`
 - Host shells:
   - `darkmode.host-shells.js`
@@ -285,6 +325,7 @@ When editing `darkmode.js`, start with `rg` on the feature entrypoint instead of
   - `scheduleSmartRoomLinkerScan`
   - `scheduleSmartRoomLinkerShadowSweep`
   - `createMazemapSmartLink`
+  - `getSmartCourseMatches`, `getKnownSmartCourseMatches`, `buildKurserCourseUrl`, `scheduleSmartCourseLinkerScan`
 - Kurser course widgets:
   - `darkmode.kurser-widgets.js`
   - `insertKurserGradeStats`
@@ -325,9 +366,11 @@ When editing `darkmode.js`, start with `rg` on the feature entrypoint instead of
   - `loadParticipantIntel`
 - Study Planner exam schedule:
   - `darkmode.studyplan-exam-schedule-core.js`
-  - `resolveCourseExam`, `mergeStudentEntries`, `computeExamGaps`
+  - `resolveCourseExam`, `mergeStudentEntries`, `computeExamGaps`, `buildPlanSnapshot`, `normalizePlanSnapshot`, `planFitLines`
   - `darkmode.studyplan-exam-schedule.js`
-  - `insertStudyplanExamScheduleButtons`
+  - `insertStudyplanExamScheduleButtons`, `savePlanSnapshot`
+  - `darkmode.kurser-exam-date.js`
+  - `insertKurserExamDate`
 - Study Planner shell:
   - `darkmode.studyplanner-shell.js`
   - `styleStudyPlannerTabs`
@@ -353,11 +396,14 @@ For most feature work:
    - `node --check darkmode.shadow-hook.page.js` when touching the page-world shadow hook
    - `node --check darkmode.dark-engine.styles.js` when touching the dark engine stylesheet text
    - `node --check darkmode.learn-nav.js` when touching the DTU Learn nav shell
+   - `node --check darkmode.learn-place.js` when touching DTU Learn Content place memory
    - `node --check darkmode.learn-accent-shell.js` when touching DTU Learn accent-band or legacy LMS shell styling
    - `node --check darkmode.learn-shell.js` when touching the DTU Learn shell extras
+   - `node --check darkmode.learn-tab-title.js` when touching DTU Learn tab titles
+   - `node --check darkmode.learn-drafts.js` when touching the DTU Learn saved drafts module
    - `node --check darkmode.settings.js` when touching the DTU Learn settings shell
    - `node --check darkmode.host-shells.js` when touching CampusNet/evaluering host-shell styling
-   - `node --check darkmode.smart-room-linker.js` when touching shared MazeMap room linking
+   - `node --check darkmode.smart-room-linker.js` when touching shared MazeMap room or course linking
    - `node --check darkmode.studyplanner-shell.js` when touching shared Study Planner / kurser shell styling
   - `node --check darkmode.bus.js` when touching the DTU Learn bus module
    - `node --check darkmode.content-shortcut.js` when touching the DTU Learn content shortcut shell
@@ -365,6 +411,7 @@ For most feature work:
    - `node --check darkmode.deadlines.data.js` when touching deadline period parsing or grouping
    - `node --check darkmode.deadlines.timeline.js` when touching deadline timeline drawing
    - `node --check darkmode.deadlines.js` when touching the deadlines widget shell
+   - `node --check darkmode.due-date-labels.js` when touching due date labels in D2L lists
    - `node --check darkmode.kurser-course-eval.js` when touching the kurser course-evaluation shell
    - `node --check darkmode.textbooks.js` when touching the shared textbook-links module
    - `node --check darkmode.kurser-widgets.js` when touching the kurser course-widget shell
@@ -377,6 +424,7 @@ For most feature work:
    - `node --check darkmode.participant-intel-host.js` when touching CampusNet participant-intel page parsing/detection helpers
    - `node --check darkmode.participant-intel-ui.js` when touching participant-intelligence UI
    - `node --check darkmode.studyplan-exam-schedule.js` when touching the Study Planner exam schedule UI
+   - `node --check darkmode.kurser-exam-date.js` when touching the kurser Exam date row or its fits-your-plan lines
    - `node --check background.js`
    - browser build script if manifests/content-script lists changed
 

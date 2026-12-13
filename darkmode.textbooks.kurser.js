@@ -558,7 +558,7 @@
 
         containers.forEach(function (container) {
             if (!container || container.getAttribute('data-dtu-textbook-linker-scanned') === '1') return;
-            // The bar pass already listed these books; its hidden copy of the text must not be scanned again.
+            // The bar pass already listed these books in its own box; that box must not be scanned again.
             if (container.closest('[data-dtu-textbook-linker-bar-host]')) return;
             var attempts = parseInt(container.getAttribute('data-dtu-textbook-linker-attempts') || '0', 10);
             if (attempts >= 5) return;

@@ -44,11 +44,12 @@ test('the grade widget asks karakterer only for terms the shipped data does not 
     const nov2026 = new Date(2026, 10, 19);
     const feb2027 = new Date(2027, 1, 1);
     // Known course: terms newer than the data first, then its own terms. Before, 14 terms times 2 code spellings.
-    // In November the December exam is not over, so Winter-2026 is not asked for until January.
+    // In November the December exam is not over, so Winter-2026 is not asked for until December.
     assert.deepEqual(plain(api.gradeStatsSemesters(data, '01017', nov2026)),
         ['Summer-2026', 'Winter-2025', 'Summer-2025', 'Winter-2024', 'Summer-2024', 'Winter-2023', 'Summer-2023', 'Winter-2022']);
     assert.deepEqual(plain(api.gradeStatsSemesters(data, '10031', nov2026)), ['Summer-2026', 'Summer-2024']);
     assert.deepEqual(plain(api.gradeStatsSemesters(data, '10031', feb2027)), ['Winter-2026', 'Summer-2026', 'Summer-2024']);
+    assert.deepEqual(plain(api.gradeStatsSemesters(data, '10031', new Date(2026, 11, 11))), ['Winter-2026', 'Summer-2026', 'Summer-2024']);
     // No results since the data's first year: only terms published after the data was built.
     assert.deepEqual(plain(api.gradeStatsSemesters(data, '02988', feb2027)), ['Winter-2026']);
     // Nothing newer yet: the newest term in the data, so the answer is still one request.

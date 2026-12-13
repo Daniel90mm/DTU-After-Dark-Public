@@ -1,5 +1,18 @@
 # Ideas (Not Implemented)
 
+Small quality-of-life fixes and a scored pool of 82 feature ideas (2026-12-06): `docs/IDEAS-DREAM-2026-12-06.md`.
+
+## Bring-your-own-key assistant in the browser (2026-12-09, Daniel: "keep as an idea, refine first")
+
+A side-panel chat that reads, and later acts on, the DTU page the student is on, using the student's own LLM API key.
+
+- Shape: side panel; key kept in extension storage; requests go from the browser straight to the user's provider, no server of ours.
+- Page access: a compact text view of the page (headings, links, buttons, fields) plus tools such as read_page, click, type, scroll, open_link, in an agent loop.
+- Start read-only: "summarise this assignment", "what is due this week", "find the week 5 slides". Actions later, each confirmed by the user.
+- Must settle before building: privacy notice and opt-in (course pages, grades and classmates' posts go to the provider); page text can carry instructions (posting, submitting or sending always needs the user's click); off on quiz and exam pages; which providers; cost visibility.
+- Prior art to study: open-source BYO-key browser agents such as Nanobrowser.
+- Rough size: read-only first version 1 to 2 days of worker time; actions with confirmations about 2 more.
+
 ## Screenshot-Driven Ideas (2026-02-23)
 
 ### DTU Learn (Assignments/Quizzes)

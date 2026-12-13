@@ -40,9 +40,10 @@
         var newestBuilt = Object.keys(data.courses).reduce(function (best, c) {
             return Object.keys(data.courses[c]).reduce(function (b, t) { return termOrder(t) > termOrder(b) ? t : b; }, best);
         }, 'S00');
-        // The newest term whose exam can be over: winter (December) from January, summer from July.
+        // The newest term whose exam can be over: winter from December (first results came 11 Dec 2026,
+        // 34034, Daniel), summer from July. A term with no page yet is a 404 and is skipped.
         var year = now.getFullYear() % 100;
-        var latest = now.getMonth() >= 6 ? 'S' + year : 'W' + (year - 1);
+        var latest = now.getMonth() === 11 ? 'W' + year : (now.getMonth() >= 6 ? 'S' + year : 'W' + (year - 1));
         var newer = [];
         for (var o = termOrder(latest); o > termOrder(newestBuilt); o--) newer.push((o % 2 ? 'W' : 'S') + String(Math.floor(o / 2) - 2000).padStart(2, '0'));
         var terms = newer.concat(Object.keys(own || {}).sort(function (a, b) { return termOrder(b) - termOrder(a); }));

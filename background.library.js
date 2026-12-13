@@ -233,6 +233,8 @@
                 if (Object.keys(averages).length) out.historical.weekday_averages = averages;
             }
             if (out.trends && out.trends.usualBasis) out.historical.usual_basis = String(out.trends.usualBasis);
+            // Usual per weekday compared within DTU periods; absent from older workers (then weekday_averages is used).
+            if (out.trends && out.trends.periodUsual && typeof out.trends.periodUsual === 'object') out.historical.period_usual = out.trends.periodUsual;
             const weekdayDays = out.trends && out.trends.weekdayDays;
             if (!out.historical.weekday_days && weekdayDays && typeof weekdayDays === 'object') {
                 const days = {};

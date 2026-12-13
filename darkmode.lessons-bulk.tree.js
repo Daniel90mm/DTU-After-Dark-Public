@@ -1183,6 +1183,13 @@
         var sections = [];
 
         function collectTopicUrlsForSection(sectionNode) {
+            // A unit stands for everything under it: the course TOC expands it, links to assignments and
+            // discussions too. Its visible topics alone miss those (their tree links are not lesson URLs)
+            // and any closed sub-unit (22051, 2026-12-11: "Assignments" kept 3 of its 7 topics once Learn opened the tree).
+            if (isUnitNode(sectionNode)) {
+                var own = toAbsoluteSamePageUrl(sectionNode.href, window.location.href);
+                if (own && /\/d2l\/le\/lessons\//i.test(own)) return [own];
+            }
             var topicUrls = new Set();
             var lessonUrls = new Set();
             var pending = [sectionNode];

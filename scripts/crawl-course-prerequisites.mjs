@@ -53,7 +53,7 @@ async function get(url) {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-function decode(s) {
+export function decode(s) {
     return s
         .replace(/<[^>]+>/g, ' ')
         .replace(/&nbsp;/g, ' ')
@@ -69,7 +69,7 @@ function decode(s) {
 }
 
 // Returns { label: { text, links } } for every two-column info row on a course page.
-function readInfoRows(html) {
+export function readInfoRows(html) {
     const rows = {};
     const re = /<label>([\s\S]*?)<\/label>\s*<\/td>\s*<td[^>]*>([\s\S]*?)<\/td>/g;
     let m;

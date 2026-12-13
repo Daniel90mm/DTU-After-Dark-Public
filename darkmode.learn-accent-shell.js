@@ -286,6 +286,8 @@
                     + '.uw-text'
                 ).forEach(function (el) {
                     if (!el || !el.style) return;
+                    // The New label keeps its own white on accent.
+                    if (el.classList.contains('dtu-new-label')) return;
                     el.style.setProperty('color', '#000000', 'important');
                 });
             }
@@ -564,6 +566,46 @@
         styleLegacyFloatingButtons(scope, true);
         styleLegacySortButtonShadows(scope);
         styleLegacyNavTooltips(scope);
+        styleLegacyHtmlEditors(scope);
+    }
+
+    // The rich-text editor (assignment comments, feedback) keeps a white frame,
+    // toolbar and status bar on legacy pages, where the shadow injector does not
+    // run. Give each editor the same rules the injector gives it elsewhere.
+    function styleLegacyHtmlEditors(scope) {
+        var root = (scope && scope.querySelectorAll) ? scope : document;
+        var styles = globalThis.DTUAfterDarkDarkEngineStyles;
+        if (!styles || !styles.htmlEditorShadowStyles) throw new Error('DTUAfterDarkDarkEngineStyles.htmlEditorShadowStyles is missing');
+        var hosts;
+        try { hosts = root.querySelectorAll('d2l-htmleditor'); } catch (e) { return; }
+        hosts.forEach(function (host) {
+            var sr = host && host.shadowRoot;
+            if (!sr || sr.getElementById('dtu-dark-html-editor')) return;
+            var style = document.createElement('style');
+            style.id = 'dtu-dark-html-editor';
+            style.textContent = styles.htmlEditorShadowStyles;
+            sr.appendChild(style);
+        });
+        // The toolbar buttons and their icons sit in nested shadow roots that
+        // paint dark text and fill; each gets a light one (they render lazily,
+        // so this runs on every pass).
+        var inner = '*{color:#e0e0e0 !important;}svg{fill:#e0e0e0 !important;}';
+        hosts.forEach(function (host) {
+            var walk = function (node) {
+                node.querySelectorAll('*').forEach(function (el) {
+                    var esr = el.shadowRoot;
+                    if (!esr) return;
+                    if (!esr.getElementById('dtu-dark-html-editor-inner')) {
+                        var s = document.createElement('style');
+                        s.id = 'dtu-dark-html-editor-inner';
+                        s.textContent = inner;
+                        esr.appendChild(s);
+                    }
+                    walk(esr);
+                });
+            };
+            if (host.shadowRoot) walk(host.shadowRoot);
+        });
     }
 
     // On legacy heavy pages the dark engine skips Brightspace shadow-DOM

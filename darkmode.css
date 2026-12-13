@@ -30,6 +30,31 @@
   --dtu-ad-status-danger-rgb: 232, 63, 72;
 }
 
+/* D2L's own palette tokens (colors.js in Brightspace UI), remapped to dark surfaces. Custom properties
+   pass through every shadow root, so each D2L component that paints with a token is dark without a
+   rule of its own. Surfaces only: text is forced light by the shadow styles, and the blue accent
+   tokens are also used as button fills. Colours D2L hardcodes (e.g. .uce-container { background: white })
+   are not tokens and need their own rule in darkmode.dark-engine.styles.js. */
+:root {
+  --d2l-color-regolith: #232323 !important;
+  --d2l-color-sylvite: #2d2d2d !important;
+  --d2l-color-gypsum: #3a3a3a !important;
+  --d2l-color-mica: #4a4a4a !important;
+  --d2l-color-celestine-plus-2: #1c3445 !important;
+  --d2l-color-cinnabar-plus-2: #3d2321 !important;
+  --d2l-color-citrine-plus-1: #3d3418 !important;
+  --d2l-color-carnelian-plus-1: #3d2e18 !important;
+  --d2l-color-olivine-plus-1: #1f3a24 !important;
+  --d2l-color-peridot-plus-1: #2c3a1a !important;
+  --d2l-color-zircon-plus-2: #173a3d !important;
+  --d2l-color-amethyst-plus-2: #2a2640 !important;
+  --d2l-color-fluorite-plus-2: #35213f !important;
+  --d2l-color-tourmaline-plus-2: #3d2133 !important;
+  --d2l-color-malachite-plus-1: #1a3a33 !important;
+  --d2l-theme-background-color-base: #2d2d2d !important;
+  --d2l-theme-background-color-sunken: #232323 !important;
+}
+
 /* ===== Brightspace / DTU Learn accent elements ===== */
 d2l-labs-navigation-band {
   background-color: var(--dtu-ad-accent-deep) !important;
@@ -671,6 +696,92 @@ html.dtu-in-lessons-viewer .d2l-page-bg {
   background-color: #2d2d2d !important;
 }
 
+/* Discussion topic page (Daniel 9 Dec): the side-pane handle was a white bar, and the
+   breadcrumbs' overflow fade (:host::after) ended in near-white #fbfcfc. */
+.d2l-page-collapsepane-handle {
+  background-color: #2d2d2d !important;
+  border-color: #404040 !important;
+  color: #e0e0e0 !important;
+}
+
+.d2l-page-collapsepane-handle * {
+  color: #e0e0e0 !important;
+  fill: #e0e0e0 !important;
+  border-left-color: #e0e0e0 !important;
+}
+
+d2l-breadcrumbs::after {
+  background: linear-gradient(to right, rgba(26, 26, 26, 0), #1a1a1a) !important;
+}
+
+/* Discussions list and topic pages (Daniel 9 Dec): the generic .d2l-placeholder rule
+   painted every wrapper #2d2d2d, so tabs, forum blocks, the topic panel and the cells of a
+   hovered row showed as grey boxes on the black page. Here they sit on the page colour. */
+body:has(#ForumsTopicsPlaceholder, #topicContentsPlaceholder) .d2l-placeholder,
+body:has(#ForumsTopicsPlaceholder, #topicContentsPlaceholder) .d2l-placeholder-live,
+body:has(#ForumsTopicsPlaceholder, #topicContentsPlaceholder) .d2l-twopanelselector-main,
+body:has(#ForumsTopicsPlaceholder, #topicContentsPlaceholder) h2.d2l-heading,
+body:has(#ForumsTopicsPlaceholder, #topicContentsPlaceholder) a.d2l-tool-areas-link,
+body:has(#ForumsTopicsPlaceholder, #topicContentsPlaceholder) .d2l-grid-row a,
+body:has(#ForumsTopicsPlaceholder, #topicContentsPlaceholder) .d2l-grid-row .d2l-clear {
+  background-color: transparent !important;
+}
+
+body:has(#ForumsTopicsPlaceholder) #ForumsTopicsPlaceholder hr {
+  background-color: transparent !important;
+  border: 0 !important;
+  border-top: 1px solid #333333 !important;
+  height: 0 !important;
+}
+
+body:has(#ForumsTopicsPlaceholder) #ForumsTopicsPlaceholder table.d2l-grid,
+body:has(#ForumsTopicsPlaceholder) #ForumsTopicsPlaceholder table.d2l-grid > tbody,
+body:has(#ForumsTopicsPlaceholder) #ForumsTopicsPlaceholder .d2l-grid-row,
+body:has(#ForumsTopicsPlaceholder) #ForumsTopicsPlaceholder .d2l-grid-row > th,
+body:has(#ForumsTopicsPlaceholder) #ForumsTopicsPlaceholder .d2l-grid-row > td,
+body:has(#topicContentsPlaceholder) d2l-button-toggle,
+body:has(#topicContentsPlaceholder) #threadDataList,
+body:has(#topicContentsPlaceholder) #threadDataList > ul,
+body:has(#topicContentsPlaceholder) #threadDataList > ul > li {
+  background-color: transparent !important;
+}
+
+body:has(#ForumsTopicsPlaceholder) #ForumsTopicsPlaceholder .d2l-grid-row:hover,
+body:has(#ForumsTopicsPlaceholder) #ForumsTopicsPlaceholder .d2l-grid-row:hover > th,
+body:has(#ForumsTopicsPlaceholder) #ForumsTopicsPlaceholder .d2l-grid-row:hover > td,
+body:has(#ForumsTopicsPlaceholder) .d2l-grid-row:hover,
+body:has(#ForumsTopicsPlaceholder) .d2l-grid-row:hover > th,
+body:has(#ForumsTopicsPlaceholder) .d2l-grid-row:hover > td {
+  background-color: #242424 !important;
+}
+
+body:has(#topicContentsPlaceholder) #threadListPlaceholder,
+body:has(#topicContentsPlaceholder) #threadListPlaceholder * {
+  border-color: #333333 !important;
+}
+
+/* The topic side pane (Daniel 9 Dec): one dark surface, and the post counts as outlined
+   chips with readable numbers instead of white chips with light text. */
+.d2l-page-collapsepane-content {
+  border-color: #333333 !important;
+}
+
+.d2l-page-collapsepane-content-padding *:not(a):not(d2l-icon) {
+  background-color: transparent !important;
+}
+
+/* :not(#dtu-x) lifts specificity over D2L link and datalist card rules. */
+.d2l-page-collapsepane-content-padding a:not(#dtu-x):not(#dtu-y),
+.d2l-page-collapsepane-content-padding .d2l-accordion-content:not(#dtu-x),
+body:has(#topicContentsPlaceholder) #threadDataList *:not(#dtu-x) {
+  background-color: transparent !important;
+}
+
+.d2l-page-collapsepane-content-padding a div {
+  color: #e0e0e0 !important;
+  border-color: #555555 !important;
+}
+
 /* Collapsepane content - dark 1 */
 .d2l-page-collapsepane-content,
 .d2l-page-collapsepane-content-inner,
@@ -1307,8 +1418,10 @@ div.navigation-item .accent,
    Floating bar D2L injects at the bottom of every Learn page; it ships white
    with a light border and would otherwise flash a bright box over dark pages.
    The container is a full-viewport-width fixed wrapper, so it stays
-   transparent; only the visible inner card takes dark 2. */
-.d2l-page-message-container {
+   transparent; only the visible inner card takes dark 2. On Content pages it is
+   a direct body child, so it must outrank `body > div:not(.typebox)`. */
+.d2l-page-message-container,
+body > div.d2l-page-message-container {
   background-color: transparent !important;
 }
 
@@ -2000,6 +2113,7 @@ article.question {
 
 .item__list,
 .item__scale,
+.scale__column,
 .item--sum {
   background-color: transparent !important;
   color: #e0e0e0 !important;
@@ -2010,6 +2124,54 @@ article.question {
 .scale__options {
   background-color: transparent !important;
   color: #e0e0e0 !important;
+}
+
+/* My Evaluations: DTU paints the hovered schema row #f1f1f1 */
+.schema__list .schema:hover {
+  background-color: #3a3a3a !important;
+}
+
+/* Course results and Answer percentages: summary cards (DTU: #e0e0e0) */
+.number-card,
+.number-card * {
+  background-color: #2d2d2d !important;
+  color: #e0e0e0 !important;
+}
+
+.number-card {
+  border: 1px solid #404040 !important;
+}
+
+/* Course results averages: department was #e0e0e0, DTU and teacher white */
+.average__item--department {
+  background-color: #5a5a5a !important;
+  border-color: #5a5a5a !important;
+  color: #ffffff !important;
+}
+
+.average__item--customer {
+  background-color: transparent !important;
+  color: #ff8a80 !important;
+}
+
+.average__item--teacher {
+  background-color: transparent !important;
+  color: #e0e0e0 !important;
+  border-color: #e0e0e0 !important;
+}
+
+/* Round menu button: DTU draws a #fbfbfb circle glyph under dark dots */
+.tool__stack .fa-circle {
+  color: #3a3a3a !important;
+}
+
+.tool__stack .fa-ellipsis-v {
+  color: #e0e0e0 !important;
+}
+
+/* Result presentation legend (only shown on wide screens): DTU's progress track is #f7f7f7 */
+.comparison__legend .legend__progress .background {
+  background-color: #404040 !important;
 }
 
 /* Matrix/battery questions */
@@ -2682,8 +2844,40 @@ form[action*="/d2l/lms/grades/my_grades/main.d2l"] .d2l-grades-individualcomment
 .d2l-quiz-answer-container > .dco_c,
 .d2l-quiz-attempt-buttons,
 .d2l-quiz-attempt-buttons > .dco_c {
-  background-color: #1a1a1a !important;
+  background-color: transparent !important;
   background-image: none !important;
+}
+
+/* Quiz attempt: an answer row lights up softly on hover, as Brightspace's does, instead of the generic #3d3d3d
+   table row. The question number row (three tiles) does not light up as a whole: the tiles stay on the page colour. */
+.d2l-quiz-question-autosave-container tr.d2l-rowshadeonhover:hover,
+.d2l-quiz-question-autosave-container tr.d2l-rowshadeonhover:hover > td {
+  background-color: #242424 !important;
+}
+/* The chosen answer row: D2L paints it pale blue (#e8f2fc) under our light text, so the text vanished
+   (Daniel, 2026-12-13). An accent-tinted dark row instead. */
+tr.d2l-rowshadeonhover-selected,
+tr.d2l-rowshadeonhover-selected > td {
+  background-color: color-mix(in srgb, var(--dtu-ad-accent, #990000) 24%, #1a1a1a) !important;
+  color: #e0e0e0 !important;
+}
+
+/* A struck-out answer: D2L draws the line in #494c4e, which disappears on the dark page (Daniel, 2026-12-13).
+   A thicker red line, matching the red pressed button (the button is already the accent red when pressed). */
+tr:has(.d2l-quiz-strike-toggle[pressed]) > td {
+  text-decoration-color: #ff6b6b !important;
+  text-decoration-thickness: 2px !important;
+}
+
+/* The rule under the quiz title (hr.D2LSeparator) is the page colour #1a1a1a, not the generic #404040 grey bar (Daniel, 2026-12-13). */
+hr.D2LSeparator {
+  background-color: #1a1a1a !important;
+  border-color: #1a1a1a !important;
+}
+
+tr.d2l-quiz-status-questions:hover,
+tr.d2l-quiz-status-questions:hover > td {
+  background-color: transparent !important;
 }
 
 /* Reviewing a submitted quiz reuses Brightspace's row-hover class for answer
@@ -4731,6 +4925,7 @@ h4.category__title:focus-within {
 
 .ui-participants-arrow.arrow-active {
   background-image: url("https://campusnet.dtu.dk/cnnet/Areas/Participants/Content/Images/up_white.png") !important;
+  background-color: #3d3d3d !important; /* CampusNet's #ccc made the white arrow vanish (2026-12-04) */
 }
 
 /* DTU red background bar - accent color */
@@ -5305,4 +5500,34 @@ html body a.d2l-link[href*="sessionExpired=1"]:not(.d2l-link-inline) {
 #nagModal .close {
   color: #e0e0e0 !important;
   background-color: transparent !important;
+}
+
+/* ==================== eksamensplan.dtu.dk header ==================== */
+/* Its menu band follows the accent in both modes (injectAccentOverrides in darkmode.js). */
+header > .container.topbar .site-title a {
+  color: var(--dtu-ad-accent-soft) !important;
+}
+/* Daniel 2026-12-05: the full-width grey slab behind the title and logo went; the page colour shows, the accent band stays. */
+header:has(> .container.topbar) {
+  background: transparent !important;
+}
+
+/* ==================== Print in light ==================== */
+/* Dark colours would print as light text on white paper (Chrome prints no backgrounds by default).
+   A layered !important declaration beats every unlayered !important one, whatever its specificity.
+   The same rule is in PRINT_LIGHT_CSS (darkmode.dark-engine.styles.js) for shadow roots; inline
+   !important colours are taken off around printing by startLightPrinting (darkmode.js). */
+@layer dtu-print {
+  @media print {
+    :root, body {
+      background: #fff !important;
+    }
+    *, *::before, *::after {
+      color: #000 !important;
+      background-color: transparent !important;
+      border-color: #999 !important;
+      box-shadow: none !important;
+      text-shadow: none !important;
+    }
+  }
 }

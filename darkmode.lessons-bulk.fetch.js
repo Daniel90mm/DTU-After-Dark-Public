@@ -78,10 +78,10 @@
             if (/\/d2l\/le\/lessons\//i.test(path)) return false;
             if (/\/d2l\/error\//i.test(path)) return false;
             if (/\/lib\/bsi\//i.test(path)) return false;
-            if (/\.(?:svg|css|js|woff2?|ttf|eot)(?:$|[?#])/i.test(path)) return false;
 
-            // Primary DTU Learn file storage path.
+            // Primary DTU Learn file storage path: a course file whatever its type (diagrams are often SVG).
             if (/\/content\/enforced\//i.test(path)) return true;
+            if (/\.(?:svg|css|js|woff2?|ttf|eot)(?:$|[?#])/i.test(path)) return false;
 
             // Secondary: explicit file URLs only (avoid generic "/download" endpoints that often redirect to 404).
             if (LESSONS_FILE_EXT_RE.test(path)) return true;
@@ -600,25 +600,79 @@
     function buildLessonsTocIndex(toc) {
         var index = new Map();
         // modules: the ids of every module above the topic, so a unit URL finds its topics.
-        function walk(modules, above) {
+        // folders: the titles of those modules, the topic's folder in the ZIP.
+        // index.moduleFolders: module id to the titles down to and including that module.
+        index.moduleFolders = new Map();
+        // index.fileFolders: a File topic's decoded URL path to its folders.
+        index.fileFolders = new Map();
+        // index.fileModified: a File topic's decoded URL path to its LastModifiedDate, for Download new.
+        index.fileModified = new Map();
+        function walk(modules, above, aboveTitles) {
             if (!Array.isArray(modules)) return;
             modules.forEach(function (mod) {
                 if (!mod || typeof mod !== 'object') return;
                 var path = above.concat(mod.ModuleId != null ? [String(mod.ModuleId)] : []);
+                var titles = aboveTitles.concat([getApiObjectTitle(mod, 'Section ' + String(mod.ModuleId || ''))]);
+                if (mod.ModuleId != null) index.moduleFolders.set(String(mod.ModuleId), titles);
                 (Array.isArray(mod.Topics) ? mod.Topics : []).forEach(function (topic) {
                     if (!topic || topic.TopicId == null) return;
                     index.set(String(topic.TopicId), {
                         type: String(topic.TypeIdentifier || ''),
                         url: String(topic.Url || ''),
                         title: String(topic.Title || ''),
-                        modules: path
+                        modules: path,
+                        folders: titles
                     });
+                    var filePath = /^file$/i.test(String(topic.TypeIdentifier || '')) ? tocFilePathKey(topic.Url) : '';
+                    if (filePath && !index.fileFolders.has(filePath)) index.fileFolders.set(filePath, titles);
+                    if (filePath && topic.LastModifiedDate) index.fileModified.set(filePath, String(topic.LastModifiedDate));
                 });
-                walk(mod.Modules, path);
+                walk(mod.Modules, path, titles);
             });
         }
-        walk(toc && toc.Modules, []);
+        walk(toc && toc.Modules, [], []);
         return index;
+    }
+
+    function tocFilePathKey(rawUrl) {
+        try {
+            // A bare "%" is a literal one (Learn lists "1% Resistor" as "1%%20Resistor", 293867, 2026-12-11).
+            return decodeURIComponent(new URL(String(rawUrl || ''), 'https://x.invalid').pathname.replace(/%(?![0-9a-f]{2})/gi, '%25')).toLowerCase();
+        } catch (e0) {
+            return '';
+        }
+    }
+
+    // When the course contents say a File topic last changed, '' when they do not.
+    function getLessonsTocFileModified(index, fileUrl) {
+        return (index && index.fileModified && index.fileModified.get(tocFilePathKey(fileUrl))) || '';
+    }
+
+    // The module titles a file sits under in the course contents, or null: by the file's own
+    // File topic first, else by the topic or unit page (pageUrl) it was found on.
+    function getLessonsTocFolders(index, pageUrl, fileUrl) {
+        if (!index) return null;
+        var byFile = index.fileFolders && fileUrl ? index.fileFolders.get(tocFilePathKey(fileUrl)) : null;
+        if (byFile) return byFile;
+        var topic = parseLessonsTopicIds(pageUrl);
+        if (topic && index.get(topic.topicId)) return index.get(topic.topicId).folders || null;
+        var unit = parseLessonsUnitIds(pageUrl);
+        if (unit && index.moduleFolders) return index.moduleFolders.get(unit.unitId) || null;
+        return null;
+    }
+
+    // Topic URLs of every topic below a unit (module) URL, sub-modules included, from the course
+    // TOC; [] without a TOC or for a module it does not list.
+    function getLessonsTocTopicUrlsUnderUnit(index, unitUrl) {
+        var unit = parseLessonsUnitIds(unitUrl);
+        if (!index || !unit) return [];
+        var out = [];
+        index.forEach(function (entry, topicId) {
+            if (entry.modules && entry.modules.indexOf(String(unit.unitId)) >= 0) {
+                out.push(toAbsoluteSamePageUrl('/d2l/le/lessons/' + unit.orgUnitId + '/topics/' + topicId, window.location.origin));
+            }
+        });
+        return out.filter(Boolean);
     }
 
     function classifyTopicFromTocIndex(index, topicUrl) {
@@ -632,8 +686,13 @@
         if (/^contentservice$/i.test(entry.type) && /:video:/i.test(entry.url)) {
             return { links: [], notFile: true, videos: [{ orgUnitId: ids.orgUnitId, topicId: ids.topicId, title: entry.title }] };
         }
+        // A SCORM package is saved like a hosted video: its own download, outside the ZIP.
+        if (/^contentservice$/i.test(entry.type) && /:scorm:/i.test(entry.url)) {
+            return { links: [], notFile: true, videos: [{ orgUnitId: ids.orgUnitId, topicId: ids.topicId, title: entry.title, scormUrl: entry.url }] };
+        }
         if (/^file$/i.test(entry.type)) {
-            var abs = toAbsoluteSamePageUrl(entry.url, window.location.origin);
+            // The TOC gives the path unencoded: a literal "%" ("1% Resistor.pdf") must become %25.
+            var abs = toAbsoluteSamePageUrl(entry.url.replace(/%(?![0-9a-f]{2})/gi, '%25'), window.location.origin);
             if (abs && isStrictFileDownloadUrl(abs)) return { links: [abs], notFile: false };
         }
         return null;
@@ -811,16 +870,20 @@
 
         if (/\/units\//i.test(unitUrl)) {
             try {
-                var topicUrls = await fetchUnitTopicUrlsFromUnitPage(unitUrl);
+                // The course TOC lists the unit's topics; the unit page and module API are for courses without one.
+                var topicUrls = getLessonsTocTopicUrlsUnderUnit(_lessonsTocIndex.index, unitUrl);
+                if (!topicUrls.length) topicUrls = await fetchUnitTopicUrlsFromUnitPage(unitUrl);
                 if (!topicUrls || !topicUrls.length) {
                     topicUrls = await fetchUnitTopicUrlsViaApi(unitUrl);
                 }
                 if (topicUrls && topicUrls.length) {
                     var fromTopics = new Set();
+                    var topicVideos = [];
                     for (var ut = 0; ut < topicUrls.length; ut++) {
                         if (isLessonsBulkRunAborted()) break;
                         var tRes = await fetchLessonsUnitDownloadResult(topicUrls[ut], depth + 1);
                         (tRes && tRes.links ? tRes.links : []).forEach(function (u) { fromTopics.add(u); });
+                        (tRes && tRes.videos ? tRes.videos : []).forEach(function (v) { topicVideos.push(v); });
                         if (ut % 4 === 3) await lessonsBulkDelay(45);
                     }
                     logLessonsBulkDebug('unit_result_step_unit_api_topics', {
@@ -828,7 +891,7 @@
                         topicCount: topicUrls.length,
                         found: fromTopics.size
                     });
-                    if (fromTopics.size) return { links: Array.from(fromTopics) };
+                    if (fromTopics.size || topicVideos.length) return { links: Array.from(fromTopics), videos: topicVideos };
                 }
             } catch (eU0) {
                 logLessonsBulkDebug('unit_result_unit_api_topics_error', {
@@ -1120,7 +1183,10 @@
             isHtmlLikeResponse: isHtmlLikeResponse,
             fetchTopicApiDownloadUrls: fetchTopicApiDownloadUrls,
             buildLessonsTocIndex: buildLessonsTocIndex,
+            getLessonsTocFolders: getLessonsTocFolders,
+            getLessonsTocFileModified: getLessonsTocFileModified,
             classifyTopicFromTocIndex: classifyTopicFromTocIndex,
+            getLessonsTocTopicUrlsUnderUnit: getLessonsTocTopicUrlsUnderUnit,
             loadLessonsTocIndex: loadLessonsTocIndex,
             fetchTopicViewContentDownloadUrls: fetchTopicViewContentDownloadUrls,
             probeTopicDownloadViaIframe: probeTopicDownloadViaIframe,

@@ -79,6 +79,7 @@ function makeSandbox(globals) {
 
 const DOM_SOURCE = readSource('darkmode.dom.js');
 const SKELETON_SOURCE = readSource('darkmode.skeleton.js');
+const LOOP_GUARD_SOURCE = readSource('darkmode.loop-guard.js');
 
 // For tests that build their own sandbox object: load the shared DOM helpers into it first.
 export function loadDom(sandbox) {
@@ -89,6 +90,8 @@ export function loadDom(sandbox) {
     vm.runInContext(DOM_SOURCE, sandbox, { filename: 'darkmode.dom.js' });
     // Every host that draws widgets loads the shared loading placeholders first.
     vm.runInContext(SKELETON_SOURCE, sandbox, { filename: 'darkmode.skeleton.js' });
+    // The dark engine refuses to load without the style-fight guard.
+    vm.runInContext(LOOP_GUARD_SOURCE, sandbox, { filename: 'darkmode.loop-guard.js' });
     return sandbox;
 }
 

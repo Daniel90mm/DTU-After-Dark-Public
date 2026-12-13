@@ -195,7 +195,10 @@
         root.querySelectorAll('*').forEach(function (node) {
             Array.prototype.slice.call(node.attributes).forEach(function (attr) {
                 var name = attr.name.toLowerCase();
-                if (name.indexOf('on') === 0 || name === 'srcdoc' || /j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i.test(attr.value)) {
+                // A sign-in token (D2L puts a JWT on embedded question elements, 242250, 2026-12-11) must not
+                // reach a file the student may share; it also changed the page on every save.
+                if (name.indexOf('on') === 0 || name === 'srcdoc' || /j\s*a\s*v\s*a\s*s\s*c\s*r\s*i\s*p\s*t\s*:/i.test(attr.value)
+                    || /token/i.test(name) || /eyJ[\w-]{8,}\.eyJ[\w-]{8,}\./.test(attr.value)) {
                     node.removeAttribute(attr.name);
                 } else if (name === 'href' || name === 'src') {
                     node.setAttribute(attr.name, absUrl(attr.value));
@@ -424,7 +427,7 @@
     async function collectAssignments(ctx) {
         var r = await getJson(ctx.api + '/dropbox/folders/');
         if (!Array.isArray(r.body)) { ctx.out.notes.push('Assignments could not be read (' + r.status + ').'); return; }
-        var folders = r.body.filter(function (f) { return f && !f.IsHidden; });
+        var folders = r.body.filter(function (f) { return f && !f.IsHidden && wanted(ctx, 'assignments', f.Name); });
         for (var i = 0; i < folders.length; i++) {
             throwIfAborted();
             var f = folders[i];
@@ -597,6 +600,7 @@
             quizzes = quizzes.concat(r.body.Objects || []);
             next = r.body.Next || null;
         }
+        quizzes = quizzes.filter(function (q) { return wanted(ctx, 'quizzes', q.Name); });
         var saved = 0;
         for (var i = 0; i < quizzes.length; i++) {
             throwIfAborted();
@@ -624,6 +628,14 @@
         ctx.out.counts.quizzes = saved;
     }
 
+    // A section of the course contents that holds only discussion, assignment or quiz links saves just those
+    // (ctx.only[kind] = lower case titles); with no filter for the kind every one is saved. Matched by title:
+    // the link's rcode is not the discussion or folder id.
+    function wanted(ctx, kind, name) {
+        var only = ctx.only && ctx.only[kind];
+        return !only || only.has(String(name || '').trim().toLowerCase());
+    }
+
     async function collectDiscussions(ctx) {
         var r = await getJson(ctx.api + '/discussions/forums/');
         if (!Array.isArray(r.body)) { ctx.out.notes.push('Discussions could not be read (' + r.status + ').'); return; }
@@ -638,7 +650,7 @@
         for (var i = 0; i < forums.length; i++) {
             var forum = forums[i];
             var tr = await getJson(ctx.api + '/discussions/forums/' + forum.ForumId + '/topics/');
-            var topics = (Array.isArray(tr.body) ? tr.body : []).filter(function (t) { return t && !t.IsHidden; });
+            var topics = (Array.isArray(tr.body) ? tr.body : []).filter(function (t) { return t && !t.IsHidden && wanted(ctx, 'discussions', t.Name); });
             for (var t = 0; t < topics.length; t++) {
                 throwIfAborted();
                 var topic = topics[t];
@@ -671,7 +683,8 @@
 
     // Returns { entries: [{path, bytes}], notes, failed, counts }. Entries carry ZIP paths
     // with folders, already unique.
-    async function collectCourseActivity(orgUnitId, kinds, onStatus) {
+    // only: optional { discussions|assignments|quizzes: Set of lower case titles } to save just those.
+    async function collectCourseActivity(orgUnitId, kinds, onStatus, only) {
         var d = deps();
         var out = { entries: [], notes: [], failed: [], counts: {} };
         if (!orgUnitId) { out.notes.push('Course activity was not saved: the course id could not be read from this page.'); return out; }
@@ -695,6 +708,7 @@
             savedIso: new Date().toISOString(),
             name: makeNamer(d.sanitize),
             status: typeof onStatus === 'function' ? onStatus : function () { },
+            only: only || null,
             out: out
         };
         for (var i = 0; i < KINDS.length; i++) {

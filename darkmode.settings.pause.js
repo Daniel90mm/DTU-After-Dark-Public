@@ -188,7 +188,7 @@
         markExt(saveRuleBtn);
         saveRuleBtn.type = 'button';
         saveRuleBtn.textContent = 'Save rule';
-        applyTextActionStyle(saveRuleBtn, 'var(--dtu-ad-accent)');
+        applyTextActionStyle(saveRuleBtn, 'var(--dtu-ad-accent-text, var(--dtu-ad-accent))');
         inputRow.appendChild(saveRuleBtn);
 
         var suggestionWrap = document.createElement('div');
@@ -350,7 +350,7 @@
                 saved.then(function () { window.location.reload(); });
                 return;
             }
-            setStatus('Saved paused URL rule.', 'var(--dtu-ad-accent)');
+            setStatus('Saved paused URL rule.', 'var(--dtu-ad-accent-text, var(--dtu-ad-accent))');
             refreshRuleList();
         }
 
@@ -376,19 +376,7 @@
                 closePausedUrlRulesModal(reopenSettingsOnClose);
                 return;
             }
-            if (e8.key !== 'Tab') return;
-            var controls = Array.prototype.filter.call(
-                modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'),
-                function (el) { return el.getClientRects().length > 0 || el === document.activeElement; }
-            );
-            if (!controls.length) { e8.preventDefault(); modal.focus(); return; }
-            var first = controls[0];
-            var last = controls[controls.length - 1];
-            var active = document.activeElement;
-            if (!modal.contains(active) || (e8.shiftKey && (active === first || active === modal)) || (!e8.shiftKey && active === last)) {
-                e8.preventDefault();
-                (e8.shiftKey ? last : first).focus();
-            }
+            globalThis.DTUAfterDarkDom.keepTabInside(modal, e8);
         };
         var previousOverflow = { html: document.documentElement.style.overflow, body: document.body.style.overflow };
         document.documentElement.style.overflow = 'hidden';

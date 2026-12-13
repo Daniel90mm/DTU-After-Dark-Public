@@ -20,6 +20,12 @@
     var smartRoomLinkerShadowSweepTimer = null;
     var smartRoomLinkerGlobalClickBound = false;
     var mazemapResolveCache = {};
+    // Course-number links (Learn and CampusNet only): code to course name from
+    // the bundled course-map-data.json. Null until that file loads; a code is
+    // linked only when it is in the catalogue, so amounts and other five-digit
+    // numbers stay plain text.
+    var smartCourseCatalogue = null;
+    var smartCourseCataloguePromise = null;
 
     function getDeps() {
         try { return globalThis.DTUAfterDarkSmartRoomLinkerDeps || null; } catch (e0) { return null; }
@@ -62,6 +68,24 @@
         return (deps && deps.featureSmartRoomLinkerKey) || globalThis.DTUAfterDarkFeatureFlags.FEATURE_SMART_ROOM_LINKER_KEY;
     }
 
+    function getFeatureSmartCourseLinkerKey() {
+        var deps = getDeps();
+        if (deps && deps.featureSmartCourseLinkerKey) return deps.featureSmartCourseLinkerKey;
+        var flags = globalThis.DTUAfterDarkFeatureFlags;
+        if (!flags || !flags.FEATURE_COURSE_LINKS_KEY) {
+            throw new Error('DTUAfterDarkFeatureFlags.FEATURE_COURSE_LINKS_KEY is missing');
+        }
+        return flags.FEATURE_COURSE_LINKS_KEY;
+    }
+
+    function getExtensionUrlDep() {
+        var deps = getDeps();
+        if (!deps || typeof deps.getExtensionUrl !== 'function') {
+            throw new Error('DTUAfterDarkSmartRoomLinkerDeps.getExtensionUrl is missing');
+        }
+        return deps.getExtensionUrl;
+    }
+
     // Announcements are where lecturers name rooms, so they stay linked even
     // though the news tool counts as a legacy-heavy page. Class lists, groups
     // and assignment folders stay excluded: long tables, no room text.
@@ -76,6 +100,67 @@
         if (isDTULearnLegacyHeavyCourseToolPage() && !isDTULearnAnnouncementsPage()) return false;
         if (isTopWindow()) return true;
         return window.location.hostname === 'learn.inside.dtu.dk';
+    }
+
+    function isSmartCourseLinkerAllowedOnHost() {
+        var host = window.location.hostname || '';
+        return host === 'learn.inside.dtu.dk' || host === 'campusnet.dtu.dk';
+    }
+
+    function shouldRunSmartCourseLinkerInThisWindow() {
+        if (!isFeatureFlagEnabled(getFeatureSmartCourseLinkerKey())) return false;
+        if (!isSmartCourseLinkerAllowedOnHost()) return false;
+        if (isDTULearnLegacyHeavyCourseToolPage() && !isDTULearnAnnouncementsPage()) return false;
+        if (isTopWindow()) return true;
+        return window.location.hostname === 'learn.inside.dtu.dk';
+    }
+
+    function shouldRunSmartLinkerInThisWindow() {
+        return shouldRunSmartRoomLinkerInThisWindow() || shouldRunSmartCourseLinkerInThisWindow();
+    }
+
+    // The bundled catalogue (course code to name) is the only source of course
+    // titles, so Learn and CampusNet need no request to kurser.dtu.dk. A load
+    // failure is logged once and course linking stays off; room links are not
+    // affected. When the catalogue arrives, scans that ran before it landed
+    // are run again, because their course candidates were left unmarked.
+    function loadSmartCourseCatalogue() {
+        if (smartCourseCataloguePromise) return smartCourseCataloguePromise;
+        var getUrl = getExtensionUrlDep();
+        smartCourseCataloguePromise = fetch(getUrl('course-map-data.json'))
+            .then(function (res) {
+                if (!res || !res.ok) throw new Error('http ' + (res ? res.status : 'no response'));
+                return res.json();
+            })
+            .then(function (data) {
+                if (!data || !data.courses || typeof data.courses !== 'object') {
+                    throw new Error('course-map-data.json has no courses object');
+                }
+                var catalogue = {};
+                Object.keys(data.courses).forEach(function (code) {
+                    var entry = data.courses[code];
+                    var name = entry && typeof entry.n === 'string' ? entry.n.trim() : '';
+                    catalogue[String(code).toUpperCase()] = name;
+                });
+                smartCourseCatalogue = catalogue;
+                smartRoomLinkerDidFullScan = false;
+                scheduleSmartRoomLinkerScan(null, 60);
+                scheduleSmartRoomLinkerHtmlBlockProbe(140);
+                scheduleSmartRoomLinkerShadowSweep(180);
+                return catalogue;
+            })
+            .catch(function (err) {
+                console.error('DTU After Dark: course numbers cannot be linked because course-map-data.json could not be loaded ('
+                    + (err && err.message ? err.message : 'unknown error') + '). Room links still work.');
+                return null;
+            });
+        return smartCourseCataloguePromise;
+    }
+
+    function ensureSmartCourseCatalogue() {
+        if (!shouldRunSmartCourseLinkerInThisWindow()) return;
+        if (smartCourseCatalogue) return;
+        loadSmartCourseCatalogue();
     }
 
     function normalizeMazemapBuilding(building) {
@@ -253,6 +338,18 @@
             + 'opacity:0.85;'
             + 'border-bottom-style:solid !important;'
             + '}'
+            + '[data-dtu-course-link]{'
+            + 'color:' + color + ' !important;'
+            + 'text-decoration:none !important;'
+            + 'border-bottom:1px dotted ' + border + ' !important;'
+            + 'padding:0 2px;'
+            + 'border-radius:4px;'
+            + 'cursor:pointer;'
+            + '}'
+            + '[data-dtu-course-link]:hover{'
+            + 'text-decoration:underline !important;'
+            + 'box-shadow:0 0 0 2px ' + glow + ' !important;'
+            + '}'
             + '[data-dtu-mazemap-icon]{display:inline-flex;flex:0 0 auto;}'
             + '@keyframes dtuMazemapSpin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}'
             + '[data-dtu-mazemap-spinner]{'
@@ -359,6 +456,7 @@
         anchor.style.setProperty('align-items', 'center', 'important');
         anchor.style.setProperty('gap', '4px', 'important');
         anchor.style.setProperty('line-height', '1.2', 'important');
+        anchor.style.setProperty('pointer-events', 'auto', 'important');
     }
 
     function applyMazemapSmartIconInlineStyle(icon) {
@@ -475,10 +573,85 @@
         return anchor;
     }
 
+    function buildKurserCourseUrl(code) {
+        return 'https://kurser.dtu.dk/course/' + encodeURIComponent(String(code || '').toUpperCase());
+    }
+
+    function courseLinkTitle(code, courseName) {
+        var name = String(courseName || '').trim();
+        var normalized = String(code || '').toUpperCase();
+        return name ? (normalized + ' ' + name) : (normalized + ' on kurser.dtu.dk');
+    }
+
+    function getSmartCourseInlineLinkStyleString() {
+        var isDark = isDarkModeEnabled();
+        var color = isDark ? '#5cafff' : '#1565c0';
+        var border = isDark ? 'rgba(92,175,255,0.75)' : 'rgba(21,101,192,0.55)';
+        return ''
+            + 'color:' + color + ' !important;'
+            + 'text-decoration:none !important;'
+            + 'border-bottom:1px dotted ' + border + ' !important;'
+            + 'padding:0 2px;'
+            + 'border-radius:4px;'
+            + 'cursor:pointer;';
+    }
+
+    function applySmartCourseLinkInlineStyle(anchor) {
+        if (!anchor || !anchor.style) return;
+        var isDark = isDarkModeEnabled();
+        var color = isDark ? '#5cafff' : '#1565c0';
+        var border = isDark ? 'rgba(92,175,255,0.75)' : 'rgba(21,101,192,0.55)';
+        anchor.style.setProperty('color', color, 'important');
+        anchor.style.setProperty('text-decoration', 'none', 'important');
+        anchor.style.setProperty('border-bottom', '1px dotted ' + border, 'important');
+        anchor.style.setProperty('padding', '0 2px', 'important');
+        anchor.style.setProperty('border-radius', '4px', 'important');
+        anchor.style.setProperty('cursor', 'pointer', 'important');
+        // D2L's course banner title is pointer-events:none, and our link inherited it (2026-12-11).
+        anchor.style.setProperty('pointer-events', 'auto', 'important');
+    }
+
+    function createSmartCourseLink(code, labelText, courseName) {
+        ensureMazemapSmartRoomStyles();
+        var normalized = String(code || '').toUpperCase();
+        var anchor = document.createElement('a');
+        markExt(anchor);
+        anchor.setAttribute('data-dtu-course-link', '1');
+        anchor.setAttribute('data-dtu-course-code', normalized);
+        anchor.setAttribute('data-dtu-course-text', String(labelText || normalized));
+        anchor.href = buildKurserCourseUrl(normalized);
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        anchor.title = courseLinkTitle(normalized, courseName);
+        anchor.textContent = String(labelText || normalized);
+        applySmartCourseLinkInlineStyle(anchor);
+        return anchor;
+    }
+
     function isSmartRoomLinkerAllowedOnHost() {
         var host = window.location.hostname || '';
         if (host === 's.brightspace.com') return false;
         return true;
+    }
+
+    // Ranges that must stay intact for the textbook scanner (ISBNs) and that
+    // look like rooms or courses but are chemistry registry numbers.
+    function getSmartLinkProtectedRanges(value) {
+        var ranges = [];
+        var match;
+        var isbnRe = /\b(?:97[89](?:[\s-]?\d){10}|\d(?:[\s-]?\d){8}[\s-]?[0-9Xx])\b/g;
+        while ((match = isbnRe.exec(value)) !== null) {
+            ranges.push({ start: match.index, end: match.index + match[0].length });
+        }
+        var casRe = /\b\d{2,7}-\d{2}-\d\b/g;
+        while ((match = casRe.exec(value)) !== null) {
+            ranges.push({ start: match.index, end: match.index + match[0].length });
+        }
+        return ranges;
+    }
+
+    function smartLinkRangeOverlaps(ranges, start, end) {
+        return ranges.some(function (range) { return start < range.end && end > range.start; });
     }
 
     function getSmartRoomMatches(text) {
@@ -572,13 +745,9 @@
 
         // Keep book identifiers intact so the textbook scanner can read them.
         // A hyphenated ISBN can contain a room-shaped token such as "978-0".
-        var isbnRanges = [];
-        var isbnRe = /\b(?:97[89](?:[\s-]?\d){10}|\d(?:[\s-]?\d){8}[\s-]?[0-9Xx])\b/g;
-        while ((match = isbnRe.exec(value)) !== null) {
-            isbnRanges.push({ start: match.index, end: match.index + match[0].length });
-        }
+        var protectedRanges = getSmartLinkProtectedRanges(value);
         matches = matches.filter(function (room) {
-            return !isbnRanges.some(function (isbn) { return room.start < isbn.end && room.end > isbn.start; });
+            return !smartLinkRangeOverlaps(protectedRanges, room.start, room.end);
         });
         if (!matches.length) return [];
         // Some patterns end in \s*[A-Za-z]?\b and so swallow the space before the
@@ -607,9 +776,88 @@
         return out;
     }
 
+    // DTU course codes as the rest of the extension reads them: two digits,
+    // then three digits or capitals (02451, 41B02). Capitals only, so words
+    // such as "10min" are not course codes.
+    var SMART_COURSE_CODE_SOURCE = '\\d{2}[0-9A-Z]{3}';
+
+    function hasSmartCourseCandidate(text) {
+        var re = new RegExp('\\b(?:' + SMART_COURSE_CODE_SOURCE + ')\\b');
+        return re.test(String(text || ''));
+    }
+
+    function getSmartCourseMatches(text) {
+        var value = String(text || '');
+        if (!value || value.length < 5) return [];
+        if (!hasSmartCourseCandidate(value)) return [];
+
+        var protectedRanges = getSmartLinkProtectedRanges(value);
+        var re = new RegExp('\\b(' + SMART_COURSE_CODE_SOURCE + ')\\b', 'g');
+        var matches = [];
+        var match;
+        while ((match = re.exec(value)) !== null) {
+            var start = match.index;
+            var end = start + match[0].length;
+            if (smartLinkRangeOverlaps(protectedRanges, start, end)) continue;
+            var before = start > 0 ? value.charAt(start - 1) : '';
+            var after = end < value.length ? value.charAt(end) : '';
+            // Decimals and version numbers ("02451.5") are not course numbers.
+            if (after === '.' && /[0-9]/.test(value.charAt(end + 1))) continue;
+            if (before === '.' && /[0-9]/.test(value.charAt(start - 2))) continue;
+            // A code already inside a web address stays as written; the page
+            // did not linkify it and neither do we. Slashes in prose lists
+            // ("01017/01019") have no /course/ before the code.
+            var head = value.slice(Math.max(0, start - 48), start);
+            if (/(?:https?:\/\/|www\.|\/course\/)[^\s]*$/i.test(head)) continue;
+            matches.push({
+                start: start,
+                end: end,
+                code: String(match[1] || '').toUpperCase(),
+                text: match[0]
+            });
+        }
+        return matches;
+    }
+
+    function getKnownSmartCourseMatches(text, catalogue) {
+        if (!catalogue) return [];
+        return getSmartCourseMatches(text).filter(function (m) {
+            return Object.prototype.hasOwnProperty.call(catalogue, m.code);
+        });
+    }
+
+    // Room and course matches in one text node, tagged by kind, sorted and
+    // without overlaps. On a shared start the longer match wins.
+    function getSmartLinkMatches(text, includeRooms, includeCourses) {
+        var matches = [];
+        if (includeRooms) {
+            getSmartRoomMatches(text).forEach(function (m) { m.kind = 'room'; matches.push(m); });
+        }
+        if (includeCourses && smartCourseCatalogue) {
+            getKnownSmartCourseMatches(text, smartCourseCatalogue).forEach(function (m) {
+                m.kind = 'course';
+                m.name = smartCourseCatalogue[m.code] || '';
+                matches.push(m);
+            });
+        }
+        matches.sort(function (a, b) {
+            if (a.start !== b.start) return a.start - b.start;
+            return (b.end - b.start) - (a.end - a.start);
+        });
+        var out = [];
+        var lastEnd = -1;
+        for (var i = 0; i < matches.length; i++) {
+            if (!matches[i] || matches[i].start < lastEnd) continue;
+            lastEnd = matches[i].end;
+            out.push(matches[i]);
+        }
+        return out;
+    }
+
     function isSmartRoomLinkerSkippableElement(el) {
         if (!el || el.nodeType !== 1) return true;
-        if (el.closest && el.closest('[data-dtu-mazemap-link],[data-dtu-ext]')) return true;
+        // .textLayer is pdf.js's invisible text over the page picture: a link there draws a second copy of the text.
+        if (el.closest && el.closest('[data-dtu-mazemap-link],[data-dtu-course-link],[data-dtu-ext],.textLayer')) return true;
         var tag = (el.tagName || '').toUpperCase();
         if (!tag) return true;
         if (tag === 'A' || tag === 'BUTTON' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'OPTION') return true;
@@ -617,17 +865,19 @@
         if (tag === 'CODE' || tag === 'PRE') return true;
         if (el.isContentEditable) return true;
         // A link inside another control would fire both on one click.
-        if (el.closest && el.closest('label, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="option"], [role="treeitem"], [onclick]')) return true;
+        if (el.closest && el.closest('a, label, summary, [role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="option"], [role="treeitem"], [onclick]')) return true;
         return false;
     }
 
-    function wrapSmartRoomsInTextNode(textNode) {
+    function wrapSmartLinksInTextNode(textNode) {
         if (!textNode || textNode.nodeType !== 3) return 0;
         var parent = textNode.parentElement;
         if (!parent || isSmartRoomLinkerSkippableElement(parent)) return 0;
 
         var text = textNode.nodeValue || '';
-        var matches = getSmartRoomMatches(text);
+        var matches = getSmartLinkMatches(text,
+            shouldRunSmartRoomLinkerInThisWindow(),
+            shouldRunSmartCourseLinkerInThisWindow() && !!smartCourseCatalogue);
         if (!matches.length) return 0;
 
         var frag = document.createDocumentFragment();
@@ -636,12 +886,33 @@
             var match = matches[i];
             if (!match) continue;
             if (match.start > last) frag.appendChild(document.createTextNode(text.slice(last, match.start)));
-            frag.appendChild(createMazemapSmartLink(match.building, match.room || '', match.text));
+            if (match.kind === 'course') {
+                frag.appendChild(createSmartCourseLink(match.code, match.text, match.name || ''));
+            } else {
+                frag.appendChild(createMazemapSmartLink(match.building, match.room || '', match.text));
+            }
             last = match.end;
         }
         if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+        if (isInsideD2lCard(parent)) raiseAboveCardLink(frag);
         parent.replaceChild(frag, textNode);
         return matches.length;
+    }
+
+    // A D2L card (My Courses tile) lays its own link over the whole card, so a click on our link opened the course
+    // (Daniel, 2026-12-11). Lift our links above it. Ancestors are walked across shadow roots: the text is slotted.
+    function isInsideD2lCard(el) {
+        for (var n = el; n; n = n.parentNode || n.host) {
+            if (n.nodeType === 1 && n.tagName === 'D2L-CARD') return true;
+        }
+        return false;
+    }
+
+    function raiseAboveCardLink(frag) {
+        frag.querySelectorAll('a[data-dtu-course-link], a[data-dtu-mazemap-link]').forEach(function (a) {
+            a.style.setProperty('position', 'relative', 'important');
+            a.style.setProperty('z-index', '2', 'important');
+        });
     }
 
     function createMazemapSmartLinkHtmlElement(doc, building, room, labelText) {
@@ -681,12 +952,38 @@
         return anchor;
     }
 
+    function createSmartCourseLinkHtmlElement(doc, code, labelText, courseName) {
+        if (!doc || !doc.createElement) return null;
+        var normalized = String(code || '').toUpperCase();
+        if (!normalized) return null;
+
+        var anchor = doc.createElement('a');
+        anchor.setAttribute('data-dtu-course-link', '1');
+        anchor.setAttribute('data-dtu-course-code', normalized);
+        anchor.setAttribute('data-dtu-course-text', String(labelText || normalized));
+        anchor.setAttribute('href', buildKurserCourseUrl(normalized));
+        anchor.setAttribute('target', '_blank');
+        anchor.setAttribute('rel', 'noopener noreferrer');
+        anchor.setAttribute('title', courseLinkTitle(normalized, courseName));
+        anchor.setAttribute('style', getSmartCourseInlineLinkStyleString() + 'padding:0 !important;display:inline;line-height:inherit;');
+
+        var txt = doc.createElement('span');
+        txt.setAttribute('style', 'color:inherit !important;');
+        txt.textContent = String(labelText || normalized);
+        anchor.appendChild(txt);
+        return anchor;
+    }
+
     function linkifyD2lHtmlBlockAttribute(block) {
         if (!block || !block.getAttribute || !block.setAttribute) return false;
         var raw = String(block.getAttribute('html') || '');
         if (!raw) return false;
         if (raw.indexOf('data-dtu-mazemap-link') !== -1) return false;
-        if (!/(bygning|building|auditorium|\baud\b|\bB\s*[.\s]*\d{3}|\b\d{3}\s*[.\-]\s*\d)/i.test(raw)) return false;
+        if (raw.indexOf('data-dtu-course-link') !== -1) return false;
+        var roomRuns = shouldRunSmartRoomLinkerInThisWindow();
+        var courseRuns = shouldRunSmartCourseLinkerInThisWindow() && !!smartCourseCatalogue;
+        var roomish = /(bygning|building|auditorium|\baud\b|\bB\s*[.\s]*\d{3}|\b\d{3}\s*[.\-]\s*\d)/i.test(raw);
+        if (!((roomRuns && roomish) || (courseRuns && hasSmartCourseCandidate(raw)))) return false;
 
         var doc;
         try {
@@ -719,7 +1016,7 @@
             if (tag === 'A' || tag === 'SCRIPT' || tag === 'STYLE') continue;
 
             var text = textNode.nodeValue || '';
-            var matches = getSmartRoomMatches(text);
+            var matches = getSmartLinkMatches(text, roomRuns, courseRuns);
             if (!matches.length) continue;
 
             var frag = doc.createDocumentFragment();
@@ -729,7 +1026,9 @@
                 var match = matches[j];
                 if (!match) continue;
                 if (match.start > last) frag.appendChild(doc.createTextNode(text.slice(last, match.start)));
-                var anchor = createMazemapSmartLinkHtmlElement(doc, match.building, match.room || '', match.text);
+                var anchor = match.kind === 'course'
+                    ? createSmartCourseLinkHtmlElement(doc, match.code, match.text, match.name || '')
+                    : createMazemapSmartLinkHtmlElement(doc, match.building, match.room || '', match.text);
                 if (anchor) {
                     frag.appendChild(anchor);
                     replaced++;
@@ -769,7 +1068,8 @@
     }
 
     function runSmartRoomLinkerScan(rootNode) {
-        if (!shouldRunSmartRoomLinkerInThisWindow()) return;
+        if (!shouldRunSmartLinkerInThisWindow()) return;
+        ensureSmartCourseCatalogue();
 
         var root = (rootNode && (rootNode.nodeType === 1 || rootNode.nodeType === 11))
             ? rootNode
@@ -793,6 +1093,8 @@
             }
         } catch (ePatch) { }
 
+        var roomRuns = shouldRunSmartRoomLinkerInThisWindow();
+        var courseRuns = shouldRunSmartCourseLinkerInThisWindow();
         var isHtmlBlockRendered = (!isShadow && root.nodeType === 1 && root.classList && root.classList.contains('d2l-html-block-rendered'));
         var maxTextNodes = (isShadow || isHtmlBlockRendered) ? 1600 : 420;
         var maxMs = (isShadow || isHtmlBlockRendered) ? 85 : 28;
@@ -807,12 +1109,22 @@
                     if (!p || isSmartRoomLinkerSkippableElement(p)) return NodeFilter.FILTER_REJECT;
                     if (smartRoomLinkerSeenTextNodes.has(node)) return NodeFilter.FILTER_REJECT;
                     var v = node.nodeValue || '';
-                    if (!v || v.length < 6 || !/\d{3}/.test(v)
-                        || !/(bygning|building|auditorium|\baud\b|\bB\s*[.\s]*\d{3}|\b\d{3}\s*[.\-]\s*\d)/i.test(v)) {
+                    if (!v || v.length < 5 || !/\d{3}/.test(v)) {
                         smartRoomLinkerSeenTextNodes.add(node);
                         return NodeFilter.FILTER_REJECT;
                     }
-                    return NodeFilter.FILTER_ACCEPT;
+                    var roomish = /(bygning|building|auditorium|\baud\b|\bB\s*[.\s]*\d{3}|\b\d{3}\s*[.\-]\s*\d)/i.test(v);
+                    var courseCandidate = hasSmartCourseCandidate(v);
+                    if ((roomRuns && roomish)
+                        || (courseRuns && smartCourseCatalogue && courseCandidate)) {
+                        return NodeFilter.FILTER_ACCEPT;
+                    }
+                    // Left unmarked when a feature that could use this text is
+                    // off or the course catalogue has not landed yet, so the
+                    // scan after a toggle or the load can still read it.
+                    if (roomish || courseCandidate) return NodeFilter.FILTER_REJECT;
+                    smartRoomLinkerSeenTextNodes.add(node);
+                    return NodeFilter.FILTER_REJECT;
                 } catch (e0) {
                     return NodeFilter.FILTER_REJECT;
                 }
@@ -822,14 +1134,15 @@
         var current;
         while ((current = walker.nextNode())) {
             processed++;
-            wrapSmartRoomsInTextNode(current);
+            wrapSmartLinksInTextNode(current);
             if (processed >= maxTextNodes) break;
             if ((Date.now() - start) > maxMs) break;
         }
     }
 
     function scheduleSmartRoomLinkerScan(rootNode, delayMs) {
-        if (!shouldRunSmartRoomLinkerInThisWindow()) return;
+        if (!shouldRunSmartLinkerInThisWindow()) return;
+        ensureSmartCourseCatalogue();
         if (!rootNode) smartRoomLinkerPendingFull = true;
         else if (smartRoomLinkerPendingRoots.indexOf(rootNode) < 0) smartRoomLinkerPendingRoots.push(rootNode);
         if (smartRoomLinkerTimer) return;
@@ -855,7 +1168,7 @@
     function seedSmartRoomLinkerShadowRoot(shadowRoot) {
         if (!shadowRoot || shadowRoot.nodeType !== 11) return;
         if (window.location.hostname !== 'learn.inside.dtu.dk') return;
-        if (!isFeatureFlagEnabled(getFeatureSmartRoomLinkerKey())) return;
+        if (!shouldRunSmartLinkerInThisWindow()) return;
         if (smartRoomLinkerScannedShadowRoots.has(shadowRoot)) return;
         smartRoomLinkerScannedShadowRoots.add(shadowRoot);
 
@@ -896,7 +1209,7 @@
 
     function scheduleSmartRoomLinkerShadowSweep(delayMs) {
         if (window.location.hostname !== 'learn.inside.dtu.dk') return;
-        if (!shouldRunSmartRoomLinkerInThisWindow()) return;
+        if (!shouldRunSmartLinkerInThisWindow()) return;
         if (smartRoomLinkerShadowSweepTimer) return;
         smartRoomLinkerShadowSweepTimer = setTimeout(function () {
             smartRoomLinkerShadowSweepTimer = null;
@@ -924,11 +1237,12 @@
 
     function scheduleSmartRoomLinkerHtmlBlockProbe(delayMs) {
         if (window.location.hostname !== 'learn.inside.dtu.dk') return;
-        if (!shouldRunSmartRoomLinkerInThisWindow()) return;
+        if (!shouldRunSmartLinkerInThisWindow()) return;
         if (smartRoomLinkerHtmlBlockProbeTimer) return;
         smartRoomLinkerHtmlBlockProbeTimer = setTimeout(function () {
             smartRoomLinkerHtmlBlockProbeTimer = null;
-            if (!shouldRunSmartRoomLinkerInThisWindow()) return;
+            if (!shouldRunSmartLinkerInThisWindow()) return;
+            ensureSmartCourseCatalogue();
             try {
                 var blocks = document.querySelectorAll('d2l-html-block');
                 for (var i = 0; i < blocks.length && i < 80; i++) {
@@ -938,6 +1252,15 @@
                 }
             } catch (e0) { }
         }, delayMs || 650);
+    }
+
+    function removeSmartCourseLinks() {
+        document.querySelectorAll('[data-dtu-course-link]').forEach(function (anchor) {
+            try {
+                var text = anchor.getAttribute('data-dtu-course-text') || (anchor.textContent || '');
+                anchor.replaceWith(document.createTextNode(text));
+            } catch (e0) { }
+        });
     }
 
     function removeSmartRoomLinks() {
@@ -956,8 +1279,10 @@
             seedSmartRoomLinkerShadowRoot: seedSmartRoomLinkerShadowRoot,
             scheduleSmartRoomLinkerHtmlBlockProbe: scheduleSmartRoomLinkerHtmlBlockProbe,
             scheduleSmartRoomLinkerScan: scheduleSmartRoomLinkerScan,
+            scheduleSmartCourseLinkerScan: scheduleSmartRoomLinkerScan,
             scheduleSmartRoomLinkerShadowSweep: scheduleSmartRoomLinkerShadowSweep,
-            removeSmartRoomLinks: removeSmartRoomLinks
+            removeSmartRoomLinks: removeSmartRoomLinks,
+            removeSmartCourseLinks: removeSmartCourseLinks
         };
     } catch (eUi) { }
 })();

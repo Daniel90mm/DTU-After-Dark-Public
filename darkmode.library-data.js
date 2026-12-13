@@ -324,6 +324,117 @@
         return librarySamplesFromMap(byMinute);
     }
 
+    // The worker's usual line per weekday, compared within DTU periods (worker src/period-usual.js), or null
+    // when the worker is older or its copy is not for today (then the teaching-week averages are used).
+    // Also null when an entry is not for the date it should be (today, then the next 6 days) or today is
+    // outside the worker's calendar.
+    function readLibraryPeriodUsual(historical, todayIso) {
+        var p = historical && historical.period_usual;
+        if (!p || typeof p !== 'object' || p.today !== todayIso || !p.weekdays || typeof p.weekdays !== 'object') return null;
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(todayIso || ''));
+        if (!m) return null;
+        var todayUtc = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+        var todayIndex = (new Date(todayUtc).getUTCDay() + 6) % 7; // Monday 0, as LIBRARY_WEEK_ORDER
+        var out = {};
+        LIBRARY_WEEK_ORDER.forEach(function (day, i) {
+            var e = p.weekdays[day];
+            if (!e || typeof e !== 'object') return;
+            var expected = new Date(todayUtc + ((i - todayIndex + 7) % 7) * 86400000).toISOString().slice(0, 10);
+            if (String(e.date || '') !== expected) return;
+            var rows = normalizeLibraryHourRows(e.hourly);
+            // A comparison with no hours behind it is no comparison.
+            var source = rows.length && (e.source === 'this_period' || e.source === 'last_year') ? e.source : 'none';
+            out[day] = {
+                date: expected,
+                period: e.period && typeof e.period === 'object' ? e.period : {},
+                source: source,
+                anyWeekday: e.basisKind === 'weekdays',
+                basisDates: source !== 'none' && Array.isArray(e.basisDates) ? e.basisDates.map(String) : [],
+                rows: source !== 'none' ? rows : []
+            };
+        });
+        if (!LIBRARY_WEEK_ORDER.every(function (day) { return out[day]; })) return null;
+        var todayEntry = out[LIBRARY_WEEK_ORDER[todayIndex]];
+        return todayEntry.period.type && todayEntry.period.type !== 'unknown' ? out : null;
+    }
+
+    // "Wednesday(s)", or "weekday(s)" when the worker compared with any weekday (exam and 3-week periods).
+    function libraryBasisDayWord(view, e, count) {
+        if (e && e.anyWeekday) return count === 1 ? 'weekday' : 'weekdays';
+        return formatLibraryWeekdayObservations(view.weekdayName, count);
+    }
+
+    function libraryPeriodNoun(type) {
+        var nouns = { teaching: 'teaching period', exam: 'exam period', three_week: '3-week period', holiday: 'holiday', 'break': 'break' };
+        return nouns[type] || 'period';
+    }
+
+    function libraryHolidayLabel(name) {
+        var labels = {
+            autumn_holiday: 'Autumn holiday', christmas_holiday: 'Christmas holiday', winter_holiday: 'Winter holiday',
+            easter_holiday: 'Easter holiday', ascension_day: 'Ascension Day', whitsun: 'Whit Monday', constitution_day: 'Constitution Day'
+        };
+        return labels[name] || 'Holiday';
+    }
+
+    function libraryPeriodEntry(view) {
+        return view && view.periodUsual ? view.periodUsual[view.weekdayName] || null : null;
+    }
+
+    // "Teaching week 14", "Exam period", ... for the day shown; '' without period data.
+    function buildLibraryPeriodLabel(view) {
+        var e = libraryPeriodEntry(view);
+        var p = e && e.period;
+        if (!p || !p.type) return '';
+        if (p.type === 'teaching') return p.week ? 'Teaching week ' + p.week : 'Teaching period';
+        if (p.type === 'exam') return 'Exam period';
+        if (p.type === 'three_week') return '3-week period';
+        if (p.type === 'holiday') return libraryHolidayLabel(p.name);
+        if (p.type === 'break') return 'Between periods';
+        return '';
+    }
+
+    function formatLibraryBasisDate(iso, withYear) {
+        var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
+        if (!m) return '';
+        var months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        return Number(m[3]) + ' ' + months[Number(m[2]) - 1] + (withYear ? ' ' + m[1] : '');
+    }
+
+    function joinLibraryList(items) {
+        if (items.length < 2) return items.join('');
+        return items.slice(0, -1).join(', ') + ' and ' + items[items.length - 1];
+    }
+
+    // The legend name of the dashed line.
+    function buildLibraryUsualLabel(view) {
+        var e = libraryPeriodEntry(view);
+        if (!e) {
+            return view && view.hasWeekdaySpecificHistory
+                ? 'Usual ' + formatLibraryWeekdayObservations(view.weekdayName, 2)
+                : 'Usual (all days)';
+        }
+        var n = e.basisDates.length;
+        if (e.source === 'last_year') {
+            var word = libraryBasisDayWord(view, e, n);
+            return word.charAt(0).toUpperCase() + word.slice(1) + ' last year';
+        }
+        if (e.source === 'this_period') return n === 1
+            ? 'Last ' + libraryBasisDayWord(view, e, 1)
+            : 'Last ' + n + ' ' + libraryBasisDayWord(view, e, n);
+        return '';
+    }
+
+    // Shown in the legend instead of the line when the period has no day to compare with.
+    function buildLibraryNoUsualNote(view) {
+        var e = libraryPeriodEntry(view);
+        if (!e || e.source !== 'none') return '';
+        var day = libraryBasisDayWord(view, e, 1);
+        // A break or a one-day holiday has no "earlier day in this period": it is the whole period.
+        if (e.period.type === 'break' || e.period.type === 'holiday') return 'No comparable ' + day + ' stored';
+        return 'No earlier ' + day + ' in this ' + libraryPeriodNoun(e.period.type) + ' yet';
+    }
+
     function buildLibraryCrowdingModel(crowdingResp, fallbackOccupancyResp) {
         var nowTs = Date.now();
         var snapshot = extractLibraryCurrentSnapshot(crowdingResp, fallbackOccupancyResp);
@@ -333,12 +444,19 @@
         var weekdayName = getLibraryWeekdayName(dom.copenhagenParts(refTs).weekday);
 
         var historical = crowdingResp && crowdingResp.historical ? crowdingResp.historical : null;
-        var weekdayMap = normalizeLibraryWeekdayAverages(historical && historical.weekday_averages);
+        var periodUsual = readLibraryPeriodUsual(historical, dom.copenhagenDateIso(refTs));
+        var weekdayMap = periodUsual ? {} : normalizeLibraryWeekdayAverages(historical && historical.weekday_averages);
+        if (periodUsual) {
+            LIBRARY_WEEK_ORDER.forEach(function (day) {
+                if (periodUsual[day].rows.length) weekdayMap[day] = periodUsual[day].rows;
+            });
+        }
         var operatingStartHour = 8;
         var operatingEndHour = 22;
         var isWithinDisplayHours = isLibraryMinuteWithinDisplayHours(nowMinute, operatingStartHour, operatingEndHour);
 
-        if (!Object.keys(weekdayMap).length && crowdingResp && crowdingResp.trends && Array.isArray(crowdingResp.trends.hourly)) {
+        // Never with period data: a period with no comparable day shows no line, not an all-days average.
+        if (!periodUsual && !Object.keys(weekdayMap).length && crowdingResp && crowdingResp.trends && Array.isArray(crowdingResp.trends.hourly)) {
             weekdayMap.generic = normalizeLibraryHourRows(crowdingResp.trends.hourly);
         }
 
@@ -360,6 +478,10 @@
 
         // Distinct dates behind this weekday's average, counted by the worker.
         var weekdayDays = historical && historical.weekday_days ? historical.weekday_days : null;
+        if (periodUsual) {
+            weekdayDays = {};
+            LIBRARY_WEEK_ORDER.forEach(function (day) { weekdayDays[day] = periodUsual[day].basisDates.length; });
+        }
         var weekdayObservationCount = (hasWeekdaySpecificHistory && weekdayDays)
             ? parseLibraryIntLoose(weekdayDays[weekdayName], null)
             : null;
@@ -387,6 +509,7 @@
             hasWeekdaySpecificHistory: hasWeekdaySpecificHistory,
             occupancyRatio: occupancyRatio,
             weekdayDays: weekdayDays || {},
+            periodUsual: periodUsual,
             teachingWeeksOnly: !!(historical && historical.usual_basis === 'teaching_weeks')
         };
     }
@@ -556,7 +679,7 @@
             if (b.usual != null && (!busiest || b.usual > busiest.usual)) busiest = b;
         });
         if (!busiest) return '';
-        return 'Usual ' + formatLibraryWeekdayObservations(view.weekdayName, 2) + ': busiest '
+        return buildLibraryUsualLabel(view) + ': busiest '
             + (busiest.hour < 10 ? '0' : '') + busiest.hour + ':00, about ' + busiest.usual + ' people.';
     }
 
@@ -572,6 +695,9 @@
         // own average is a fair comparison.
         var current = model.snapshot.visitors;
         var typicalNow = model.hasWeekdaySpecificHistory ? model.typicalNow : null;
+        // One comparable day is too little to call today busier or quieter.
+        var pe = libraryPeriodEntry(model);
+        if (pe && pe.basisDates.length < 2) typicalNow = null;
         if (current != null && isFinite(current) && typicalNow != null && isFinite(typicalNow)) {
             var delta = current - typicalNow;
             var threshold = Math.max(20, typicalNow * 0.12);
@@ -589,6 +715,17 @@
         var sampleCount = (model.todaySamples || []).length;
         var dayCount = parseLibraryIntLoose(model.daysCollected, null);
         var weekdayCount = parseLibraryIntLoose(model.weekdayObservationCount, null);
+        var pe = libraryPeriodEntry(model);
+        if (pe) {
+            var noun = libraryPeriodNoun(pe.period.type);
+            var lastYear = pe.source === 'last_year';
+            var dates = joinLibraryList(pe.basisDates.slice().sort().map(function (d) { return formatLibraryBasisDate(d, lastYear); }));
+            var dayWord = libraryBasisDayWord(model, pe, pe.basisDates.length);
+            if (pe.source === 'this_period') return 'Usual: ' + dayWord + ' earlier in this ' + noun + ' (' + dates + ').';
+            if (lastYear) return 'Usual: ' + dayWord + ' from the same weeks of last year\'s ' + noun + ' (' + dates + '), as this one has none yet.';
+            if (pe.period.type === 'break' || pe.period.type === 'holiday') return 'No comparable ' + libraryBasisDayWord(model, pe, 1) + ' is stored yet.';
+            return 'This ' + noun + ' has no earlier ' + libraryBasisDayWord(model, pe, 1) + ' to compare with yet.';
+        }
         if (model.hasWeekdaySpecificHistory && weekdayCount != null && weekdayCount > 0) {
             var days = weekdayCount + ' ' + formatLibraryWeekdayObservations(model.weekdayName, weekdayCount);
             return model.teachingWeeksOnly
@@ -624,7 +761,10 @@
             buildLibraryWeekdaySummaryLine: buildLibraryWeekdaySummaryLine,
             buildLibraryHourBars: buildLibraryHourBars,
             formatLibraryWeekdayObservations: formatLibraryWeekdayObservations,
-            formatLibraryMinuteRange: formatLibraryMinuteRange
+            formatLibraryMinuteRange: formatLibraryMinuteRange,
+            buildLibraryUsualLabel: buildLibraryUsualLabel,
+            buildLibraryPeriodLabel: buildLibraryPeriodLabel,
+            buildLibraryNoUsualNote: buildLibraryNoUsualNote
         };
     } catch (eExposeLibraryData) { }
 

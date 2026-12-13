@@ -24,6 +24,9 @@
     var buildLibraryHourBars = libraryData.buildLibraryHourBars;
     var formatLibraryWeekdayObservations = libraryData.formatLibraryWeekdayObservations;
     var formatLibraryMinuteRange = libraryData.formatLibraryMinuteRange;
+    var buildLibraryUsualLabel = libraryData.buildLibraryUsualLabel;
+    var buildLibraryPeriodLabel = libraryData.buildLibraryPeriodLabel;
+    var buildLibraryNoUsualNote = libraryData.buildLibraryNoUsualNote;
 
     var LIBRARY_RUNTIME_STYLE_ID = 'dtu-library-runtime-style';
 
@@ -88,7 +91,7 @@
             '.dtu-library-header-occupancy{display:flex !important;align-items:flex-end !important;justify-content:flex-start !important;gap:12px !important;flex-wrap:wrap !important;min-width:0 !important;flex:1 1 auto !important;}',
             '.dtu-library-header-occ-item{display:flex !important;flex-direction:column !important;align-items:flex-start !important;justify-content:center !important;gap:2px !important;padding:0 !important;background:transparent !important;border:0 !important;min-width:54px !important;}',
             '.dtu-library-header-occ-label{margin:0 !important;font-size:13px !important;font-weight:700 !important;line-height:1.1 !important;letter-spacing:0.55px !important;text-transform:uppercase !important;color:' + sectionTitle + ' !important;}',
-            '.dtu-library-header-occ-value{margin:0 !important;font-size:22px !important;font-weight:800 !important;line-height:0.95 !important;color:' + panelText + ' !important;}',
+            '.dtu-library-header-occ-value{font-variant-numeric:tabular-nums !important;margin:0 !important;font-size:22px !important;font-weight:800 !important;line-height:0.95 !important;color:' + panelText + ' !important;}',
             '.dtu-library-header-actions{display:flex !important;align-items:center !important;justify-content:flex-end !important;gap:8px !important;min-width:0 !important;flex:0 0 auto !important;}',
             '.dtu-library-header-updated{margin:0 !important;font-size:13px !important;font-weight:600 !important;line-height:1.2 !important;letter-spacing:0.2px !important;color:' + muted + ' !important;white-space:nowrap !important;}',
             '.dtu-library-header-occ-refresh{appearance:none !important;border:1px solid ' + actionBorder + ' !important;background:' + actionBg + ' !important;color:' + panelText + ' !important;border-radius:999px !important;cursor:pointer !important;padding:3px 8px !important;font-size:13px !important;font-weight:700 !important;line-height:1.1 !important;white-space:nowrap !important;min-height:24px !important;}',
@@ -137,11 +140,11 @@
             '.dtu-library-crowd-hero-stats{display:flex !important;align-items:flex-end !important;gap:18px !important;flex-wrap:wrap !important;}',
             '.dtu-library-crowd-hero-stat{display:flex !important;flex-direction:column !important;align-items:flex-start !important;gap:1px !important;min-width:74px !important;}',
             '.dtu-library-crowd-hero-stat-label{margin:0 !important;font-size:13px !important;font-weight:700 !important;line-height:1.1 !important;letter-spacing:0.45px !important;text-transform:uppercase !important;color:' + crowdMuted + ' !important;}',
-            '.dtu-library-crowd-hero-stat-value{margin:0 !important;font-size:16px !important;font-weight:760 !important;line-height:1 !important;color:' + crowdText + ' !important;}',
+            '.dtu-library-crowd-hero-stat-value{font-variant-numeric:tabular-nums !important;margin:0 !important;font-size:16px !important;font-weight:760 !important;line-height:1 !important;color:' + crowdText + ' !important;}',
             '.dtu-library-crowd-hero-stat-hint{margin:0 !important;font-size:13px !important;font-weight:520 !important;line-height:1.1 !important;color:' + crowdMuted + ' !important;}',
             '.dtu-library-crowd-label{margin:0 !important;font-size:13px !important;font-weight:700 !important;line-height:1.1 !important;letter-spacing:0.45px !important;text-transform:uppercase !important;color:' + crowdMuted + ' !important;}',
             '.dtu-library-crowd-free-wrap{display:flex !important;align-items:flex-end !important;gap:6px !important;}',
-            '.dtu-library-crowd-free{margin:0 !important;font-size:30px !important;font-weight:800 !important;line-height:0.98 !important;letter-spacing:-0.35px !important;color:' + crowdText + ' !important;}',
+            '.dtu-library-crowd-free{font-variant-numeric:tabular-nums !important;margin:0 !important;font-size:30px !important;font-weight:800 !important;line-height:0.98 !important;letter-spacing:-0.35px !important;color:' + crowdText + ' !important;}',
             '.dtu-library-crowd-free-unit{margin:0 0 3px !important;font-size:13px !important;font-weight:620 !important;line-height:1 !important;color:' + crowdMuted + ' !important;}',
             '.dtu-library-crowd-hero.is-after-hours .dtu-library-crowd-hero-stats,.dtu-library-crowd-hero.is-after-hours .dtu-library-crowd-progress,.dtu-library-crowd-hero.is-after-hours .dtu-library-crowd-free-unit{display:none !important;}',
             '.dtu-library-crowd-hero.is-after-hours .dtu-library-crowd-free{font-size:20px !important;letter-spacing:0 !important;}',
@@ -180,6 +183,8 @@
             '.dtu-library-crowd-day:focus-visible{outline:2px solid var(--dtu-ad-accent) !important;outline-offset:1px !important;}',
             '.dtu-library-crowd-day[aria-pressed="true"]{border-color:var(--dtu-ad-accent) !important;background:rgba(var(--dtu-ad-accent-rgb),0.18) !important;}',
             '.dtu-library-crowd-day:disabled{opacity:.4 !important;cursor:default !important;}',
+            '.dtu-library-crowd-period{margin-left:auto !important;align-self:center !important;font-size:13px !important;color:' + crowdMuted + ' !important;white-space:nowrap !important;}',
+            '.dtu-library-crowd-no-usual{font-size:13px !important;color:' + crowdMuted + ' !important;white-space:nowrap !important;}',
             '.dtu-library-crowd-state{margin:0 !important;padding:10px !important;border-radius:8px !important;border:1px dashed ' + crowdBorder + ' !important;background:' + crowdInset + ' !important;font-size:13px !important;line-height:1.35 !important;color:' + crowdMuted + ' !important;}',
             '.dtu-library-feed-section{padding:4px 0 0 !important;background:transparent !important;border:0 !important;}',
             '.dtu-library-feed-header{margin:0 0 10px !important;padding:0 4px !important;}',
@@ -247,6 +252,11 @@
     var LIBRARY_CHART_PAD = { left: 40, right: 16, top: 14, bottom: 24 };
     var LIBRARY_CHART_PLOT_H = 110;
     var LIBRARY_EVENT_ROW_H = 24;
+
+    // CSS height of the chart canvas: the plot plus one row per event lane above it.
+    function libraryChartCssHeight(laneCount) {
+        return LIBRARY_CHART_PAD.top + laneCount * LIBRARY_EVENT_ROW_H + LIBRARY_CHART_PLOT_H + LIBRARY_CHART_PAD.bottom;
+    }
     var LIBRARY_EVENT_MAX_ROWS = 3;
 
     // Events that do not overlap share a row; an overlapping event goes to the next free row.
@@ -334,7 +344,7 @@
         var pad = LIBRARY_CHART_PAD;
         var lanes = layoutLibraryEventLanes(eventIntervals, LIBRARY_EVENT_MAX_ROWS);
         var laneSpace = lanes.laneCount * LIBRARY_EVENT_ROW_H;
-        var cssH = pad.top + laneSpace + LIBRARY_CHART_PLOT_H + pad.bottom;
+        var cssH = libraryChartCssHeight(lanes.laneCount);
         canvas.style.setProperty('height', cssH + 'px', 'important');
 
         var dpr = Math.max(1, window.devicePixelRatio || 1);
@@ -661,6 +671,7 @@
         var progress = document.createElement('div');
         progress.className = 'dtu-library-crowd-progress';
         progress.setAttribute('role', 'progressbar');
+        progress.setAttribute('aria-label', 'Library occupancy');
         progress.setAttribute('aria-valuemin', '0');
         progress.setAttribute('aria-valuemax', '100');
         progress.setAttribute('aria-valuenow', '0');
@@ -684,6 +695,9 @@
         chartCanvas.className = 'dtu-library-crowd-chart';
         chartCanvas.setAttribute('role', 'img');
         chartCanvas.setAttribute('aria-label', 'Library occupancy chart');
+        // Drawn at its final size from the start, so the first draw does not push the
+        // library menu down (layout shift on opening the panel, 2026-12-02).
+        chartCanvas.style.setProperty('height', libraryChartCssHeight(0) + 'px', 'important');
         markExt(chartCanvas);
         var chartNote = document.createElement('div');
         chartNote.className = 'dtu-library-crowd-chart-note';
@@ -702,7 +716,8 @@
 
         var chartLegend = document.createElement('div');
         chartLegend.className = 'dtu-library-crowd-chart-legend';
-        chartLegend.style.cssText = 'display:flex !important;gap:12px !important;justify-content:flex-end !important;margin:4px 2px 2px !important;flex-wrap:wrap !important;';
+        // min-height: the one legend line (its 22px info button plus padding) is held before the first draw fills it.
+        chartLegend.style.cssText = 'display:flex !important;gap:12px !important;justify-content:flex-end !important;margin:4px 2px 2px !important;flex-wrap:wrap !important;min-height:28px !important;align-items:center !important;';
         markExt(chartLegend);
         chartWrap.appendChild(chartLegend);
 
@@ -730,6 +745,11 @@
             dayRow.appendChild(btn);
             dayButtons[day] = btn;
         });
+        // The DTU period of the day shown ("Teaching week 14", "Exam period"): the usual line compares within it.
+        var periodLabel = document.createElement('span');
+        periodLabel.className = 'dtu-library-crowd-period';
+        markExt(periodLabel);
+        dayRow.appendChild(periodLabel);
 
         var state = document.createElement('div');
         state.className = 'dtu-library-crowd-state';
@@ -800,6 +820,7 @@
             usualInfo: usualInfo,
             dayRow: dayRow,
             dayButtons: dayButtons,
+            periodLabel: periodLabel,
             selectedWeekday: null,
             state: state,
             onRetry: null
@@ -827,7 +848,11 @@
         var insightLine = buildLibraryCrowdingInsightLine(model);
         var showLiveOccupancy = !!model.isWithinDisplayHours;
         var statusLabel = showLiveOccupancy ? tier.label : 'After hours';
-        var statusColor = showLiveOccupancy ? tier.color : (isDarkModeEnabled() ? '#b6bcc8' : '#667084');
+        // The tier colours are dark; on the dark panel the text takes a lighter shade of each (contrast 4.5+).
+        var darkTierText = { low: '#66bb6a', medium: '#f59e0b', high: '#ef5350' };
+        var statusColor = showLiveOccupancy
+            ? ((isDarkModeEnabled() && darkTierText[tier.key]) || tier.color)
+            : (isDarkModeEnabled() ? '#b6bcc8' : '#667084');
         var shownVisitors = showLiveOccupancy ? snap.visitors : null;
         var shownToday = showLiveOccupancy ? snap.today : null;
         var shownFreeSeats = showLiveOccupancy ? snap.freeSeats : null;
@@ -893,14 +918,17 @@
         if (model.isOtherDay) eventIntervals = [];
 
         if (section.dayRow) {
-            section.dayRow.style.display = weekdayKeys.length ? '' : 'none';
+            section.dayRow.style.display = weekdayKeys.length || baseModel.periodUsual ? '' : 'none';
             LIBRARY_WEEK_ORDER.forEach(function (day) {
                 var btn = section.dayButtons && section.dayButtons[day];
                 if (!btn) return;
-                btn.disabled = weekdayKeys.indexOf(day) < 0;
+                // Today's button always works: it brings back today's own chart.
+                btn.disabled = day !== baseModel.weekdayName && weekdayKeys.indexOf(day) < 0;
                 btn.setAttribute('aria-pressed', day === model.weekdayName ? 'true' : 'false');
-                btn.title = day === baseModel.weekdayName ? 'Today' : '';
+                btn.title = day === baseModel.weekdayName ? 'Today'
+                    : (btn.disabled ? buildLibraryNoUsualNote(Object.assign({}, baseModel, { weekdayName: day })) : '');
             });
+            if (section.periodLabel) section.periodLabel.textContent = buildLibraryPeriodLabel(model);
         }
 
         var chartFlags = drawLibraryCrowdingChart(section.chartCanvas, model, eventIntervals) || {};
@@ -928,10 +956,16 @@
                 return item;
             }
             if (chartFlags.hasTypical) {
-                var usualLabel = model.hasWeekdaySpecificHistory
-                    ? 'Usual ' + formatLibraryWeekdayObservations(model.weekdayName, 2)
-                    : 'Usual (all days)';
-                section.chartLegend.appendChild(makeLegItem(usualLabel, chartFlags.usualAsLine ? legColors.usual : legColors.today, chartFlags.usualAsLine));
+                section.chartLegend.appendChild(makeLegItem(buildLibraryUsualLabel(model), chartFlags.usualAsLine ? legColors.usual : legColors.today, chartFlags.usualAsLine));
+            } else {
+                var noUsual = buildLibraryNoUsualNote(model);
+                if (noUsual) {
+                    var noUsualEl = document.createElement('span');
+                    noUsualEl.className = 'dtu-library-crowd-no-usual';
+                    noUsualEl.textContent = noUsual;
+                    markExt(noUsualEl);
+                    section.chartLegend.appendChild(noUsualEl);
+                }
             }
             if (chartFlags.hasToday) section.chartLegend.appendChild(makeLegItem('Today', legColors.today, false));
             if (section.usualInfo) section.chartLegend.appendChild(section.usualInfo);

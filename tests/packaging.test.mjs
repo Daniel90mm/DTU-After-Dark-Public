@@ -242,7 +242,7 @@ test('the Windows build scripts copy every file the manifests load', () => {
 });
 
 test('the Lessons bulk download files load only on DTU Learn course-content pages', () => {
-    const lessons = ['darkmode.lessons-bulk.zip.js', 'darkmode.lessons-bulk.tree.js', 'darkmode.lessons-bulk.fetch.js', 'darkmode.lessons-bulk.pdf-ink.js', 'darkmode.lessons-bulk.activity.js', 'darkmode.lessons-bulk.video.js', 'darkmode.lessons-bulk.js'];
+    const lessons = ['darkmode.lessons-bulk.zip.js', 'darkmode.lessons-bulk.tree.js', 'darkmode.lessons-bulk.fetch.js', 'darkmode.lessons-bulk.pdf-ink.js', 'darkmode.lessons-bulk.activity.js', 'darkmode.lessons-bulk.video.js', 'darkmode.lessons-bulk.history.js', 'darkmode.lessons-bulk.js'];
     for (const manifest of [firefox, chrome]) {
         const groups = manifest.content_scripts.filter((cs) => lessons.some((f) => (cs.js || []).includes(f)));
         assert.equal(groups.length, 1);

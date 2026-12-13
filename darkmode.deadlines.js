@@ -424,16 +424,60 @@
         return null;
     }
 
+    // Atomic Search lives in D2L's More menu, not in the bar: the home page already has its search box
+    // (Daniel, 2026-11-26). The bar item stays hidden; D2L's own More entry for it is shown while Course
+    // Search is on.
     function enforceCourseSearchVisibility() {
         var hidden = !isSearchWidgetEnabled();
-        setAtomicSearchNavItemHidden(hidden);
+        setAtomicSearchNavItemHidden(true);
+        setAtomicSearchMoreEntryShown(!hidden);
         if (isDTULearnHomepage()) {
             setAtomicSearchWidgetHidden(hidden);
         }
         return {
+            bar: !!getMoreNavItem(),
             nav: !!getAtomicSearchNavItem(),
             widget: !!getAtomicSearchWidgetRoot()
         };
+    }
+
+    function getMoreNavItem() {
+        try { return document.querySelector('.d2l-navigation-s-more'); } catch (e0) { return null; }
+    }
+
+    // D2L shows its More button and an entry in it only for items it folded, and redoes both on every
+    // resize, so the entry and the button are put back each time D2L hides them.
+    function setAtomicSearchMoreEntryShown(show) {
+        var more = getMoreNavItem();
+        var entry = null;
+        try { entry = more && more.querySelector('d2l-menu-item-link[href*="rcode=dtu-644730"]'); } catch (e0) { entry = null; }
+        if (!more || !entry) return;
+        var fit = function () {
+            var nav = globalThis.DTUAfterDarkLearnNavUi;
+            if (nav) nav.foldAfterDarkNavItemsToFit(more);
+        };
+        var apply = function () {
+            if (entry.classList.contains('d2l-hidden')) entry.classList.remove('d2l-hidden');
+            if (more.style.getPropertyValue('display') !== 'block') more.style.setProperty('display', 'block', 'important');
+            requestAnimationFrame(fit);
+        };
+        if (show) {
+            apply();
+            if (!more._dtuAtomicObserver) {
+                more._dtuAtomicObserver = new MutationObserver(apply);
+                more._dtuAtomicObserver.observe(more, { attributes: true, attributeFilter: ['data-hidden', 'style'] });
+                more._dtuAtomicObserver.observe(entry, { attributes: true, attributeFilter: ['class'] });
+                // D2L redoes its layout after a resize, unfolding what it thinks fits.
+                window.addEventListener('resize', function () { setTimeout(fit, 250); });
+            }
+            return;
+        }
+        if (more._dtuAtomicObserver) {
+            more._dtuAtomicObserver.disconnect();
+            more._dtuAtomicObserver = null;
+            more.style.removeProperty('display');
+            entry.classList.add('d2l-hidden');
+        }
     }
 
     function scheduleCourseSearchVisibilityEnforce() {
@@ -447,9 +491,10 @@
             capMs: 30000,
             run: function () {
                 var found = enforceCourseSearchVisibility();
-                // The Atomic Search nav item exists only on the homepage. On course
-                // and Lessons pages there is nothing for this pass to wait for.
-                return !isDTULearnHomepage() || (found.nav && found.widget);
+                // The Atomic Search nav item is in the bar of the home page and the other
+                // org pages (Calendar); a course bar has none. The widget is on the home page only.
+                if (!found.bar) return false;
+                return isDTULearnHomepage() ? (found.nav && found.widget) : true;
             }
         });
     }
@@ -764,6 +809,9 @@
         scheduleDailyDeadlinesCheck(widget, resp, todayTs);
     }
 
+    // Partner universities set their own dates (11 Dec 2026: 1 Dec at most, 1 Feb at 33), so say so (Daniel).
+    var EXCHANGE_CHECK_YOURS = 'Deadlines differ per partner university: check yours on Beyond Borders.';
+
     // Beyond Borders publishes one application deadline at a time: once it has passed,
     // the lane is gone until the next one is listed.
     function nextExchangeDeadlineText(source, todayTs) {
@@ -771,11 +819,13 @@
         ((source && source.groups) || []).forEach(function (group) {
             (group.items || []).forEach(function (item) {
                 var ts = item && item.startTs;
-                if (typeof ts === 'number' && ts >= todayTs && (!best || ts < best.ts)) best = { ts: ts, heading: group.heading || '' };
+                if (typeof ts === 'number' && ts >= todayTs && (!best || ts < best.ts)) best = { ts: ts, heading: group.heading || '', label: item.label || '' };
             });
         });
         if (!best) return 'Beyond Borders lists no upcoming exchange deadline.';
-        return 'Next exchange deadline: ' + formatDeadlineTsShort(best.ts) + (best.heading ? ' (' + best.heading + ')' : '') + '.';
+        var at = /, (\d+ universities)$/.exec(best.label);
+        var where = [best.heading, at ? 'at ' + at[1] : ''].filter(Boolean).join(', ');
+        return 'Next exchange deadline: ' + formatDeadlineTsShort(best.ts) + (where ? ' (' + where + ')' : '') + '.';
     }
 
     // Says why the exchange lane is missing: no permission yet (with the button that
@@ -785,13 +835,18 @@
         if (!isExchangeEnabled()) return;
         var source = resp && resp.exchange;
         var shown = (shownRows || []).some(function (row) { return row && row.kind === 'exchange'; });
-        if (source && source.ok && shown) return;
         var notice = document.createElement('div');
         markExt(notice);
         notice.setAttribute('data-dtu-exchange-notice', '');
         notice.style.cssText = 'margin-top: 8px; font-size: 12px; line-height: 16px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;';
+        if (source && source.ok && shown) {
+            notice.textContent = EXCHANGE_CHECK_YOURS;
+            notice.style.color = mutedColor;
+            container.appendChild(notice);
+            return;
+        }
         if (source && source.ok) {
-            notice.textContent = nextExchangeDeadlineText(source, todayTs);
+            notice.textContent = nextExchangeDeadlineText(source, todayTs) + ' ' + EXCHANGE_CHECK_YOURS;
             notice.style.color = mutedColor;
         } else if (!source || !_exchangeAnsweredThisPage) {
             notice.textContent = 'Loading the exchange deadline...';

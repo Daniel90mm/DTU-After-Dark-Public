@@ -716,8 +716,8 @@
             align-items: center !important;
             justify-content: center !important;
             border-radius: 6px !important;
-            background-color: #2d2d2d !important;
-            color: #ffffff !important;
+            background-color: transparent !important;
+            color: #e0e0e0 !important;
             font-size: 18px !important;
             font-family: sans-serif !important;
             text-decoration: none !important;
@@ -743,7 +743,7 @@
             outline-offset: 2px !important;
         }
         a.dtu-dark-content-btn:hover {
-            background-color: rgba(0, 0, 0, 0.85) !important;
+            background-color: #3d3d3d !important;
         }
         a.dtu-dark-content-btn .dtu-content-shortcut-icon {
             width: 20px !important;

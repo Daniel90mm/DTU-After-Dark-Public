@@ -35,6 +35,7 @@ Privacy:
 - Course composition and Retention are on in a new install; they store no names, only each course's participant count. Shared course history, which stores participant names locally, is off until you turn it on.
 - DTU After Dark does not include advertising, analytics, heartbeat telemetry, or remote code.
 - Live features contact the DTU and third-party services documented in the public privacy policy.
+- "Send feedback or bug report" opens a draft in your own mail program with technical details (browser, setup, recent extension errors, the page address with course numbers removed). Nothing is sent until you send it, and you can delete any line.
 
 Write to daniel-yttesen@hotmail.com with bugs, ideas or questions.
 
@@ -50,6 +51,20 @@ DTU After Dark is unofficial and is not affiliated with or endorsed by DTU or an
 4. Course map: the courses that lead to a course and the courses it leads to.
 5. Library panel: live occupancy, today against a usual day, and events.
 6. Settings: Light, Dark or Auto, accent colours, and one switch per feature.
+
+## Version 9.3.0 release notes
+
+- Quiz pages: an active quiz no longer makes Firefox say the extension is slowing it down. The chosen answer is a dark row you can read, a struck-out answer gets a clear red line, and the question number tiles and the line under the title are on the page colour. A built-in safety stops the extension from restyling a page if it ever starts repainting the same thing over and over.
+- Download course: the ZIP keeps the Content folders, and sections work as a tree (ticking a section ticks the ones below it). Under "Also save", discussions, assignments and quizzes inside a section are saved too, and hosted videos and interactive lessons are saved as separate downloads. After a first download the panel remembers what it saved: "New only" saves just what is new or changed, "Everything" saves it all again. Big courses work in Chrome, file names Windows can open are used, and files with unusual names or extensions are no longer lost.
+- DTU Learn: unsent discussion replies and assignment comments are saved on your device and come back after a timeout. The Content page remembers which folders were open and where you scrolled. Tab titles start with the course number. Course numbers in Learn and CampusNet text are links to kurser.dtu.dk, and the My Course menu starts with "Course description". Assignment, quiz and content lists show "Due in 2 days" next to bare due dates.
+- Deadlines: the exchange application deadline lists every date partner universities give, not only the most common one.
+- kurser.dtu.dk and Study Planner: the Exam date row says whether the course fits your saved plan. The Grades widget shows winter results from December.
+- Dark mode: Discussions, Atomic Search, group avatars, the Calendar month picker, loading spinners, evaluering.dtu.dk and the eksamensplan.dtu.dk header are dark all through. Printing gives dark text on white paper. It also works beside Dark Reader.
+- Menu bar: Bus times, Settings and Library fold into D2L's More menu when the bar is full, also at high zoom. Small "New" labels replace the first-visit popups.
+- Settings: a filter box finds a setting by name, and the bug report mail lists your setup and recent problems.
+- Library: the dashed "usual" line compares the same kind of day. Pages shift less while they load.
+- Accessibility: every dialog keeps Tab inside it, controls have spoken names, and the Deadlines timeline stays readable in Windows high contrast.
+- No new permissions.
 
 ## Version 9.2.0 release notes
 

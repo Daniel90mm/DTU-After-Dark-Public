@@ -87,14 +87,6 @@
         });
     }
 
-    function getLibraryPanelFocusables(panel) {
-        if (!panel) return [];
-        return Array.prototype.filter.call(
-            panel.querySelectorAll('a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
-            function (el) { return el.offsetParent !== null || el === document.activeElement; }
-        );
-    }
-
     // The page's own overflow values while the panel has scrolling locked. Kept in this
     // module: the shared UI state only stores the keys it knows, so a scroll lock saved
     // there was dropped and closing the panel left the page unable to scroll.
@@ -218,22 +210,7 @@
                 closeFromUser();
                 return;
             }
-            if (e.key !== 'Tab') return;
-            var focusables = getLibraryPanelFocusables(panel);
-            if (!focusables.length) { e.preventDefault(); panel.focus(); return; }
-            var first = focusables[0];
-            var last = focusables[focusables.length - 1];
-            var active = document.activeElement;
-            if (!panel.contains(active)) {
-                e.preventDefault();
-                (e.shiftKey ? last : first).focus();
-            } else if (e.shiftKey && (active === first || active === panel)) {
-                e.preventDefault();
-                last.focus();
-            } else if (!e.shiftKey && active === last) {
-                e.preventDefault();
-                first.focus();
-            }
+            dom.keepTabInside(panel, e);
         };
         document.addEventListener('keydown', escHandler, true);
         writeState({ escHandler: escHandler });
@@ -279,7 +256,7 @@
 
         var trendSection = null;
         if (typeof deps.createLibraryTrendSection === 'function') {
-            try { trendSection = deps.createLibraryTrendSection(); } catch (eTrendCreate) { trendSection = null; }
+            try { trendSection = deps.createLibraryTrendSection(); } catch (eTrendCreate) { console.warn('[DTU After Dark] library chart could not be built, showing the fallback:', eTrendCreate); trendSection = null; }
         }
         if (!trendSection || !trendSection.container) {
             trendSection = createLibraryFallbackTrendSection('Library occupancy is unavailable right now.');
@@ -323,7 +300,6 @@
             a.href = lnk.url;
             a.target = '_blank';
             a.rel = 'noopener noreferrer';
-            a.setAttribute('aria-label', lnk.meta ? (lnk.text + '. ' + lnk.meta) : lnk.text);
 
             var icon = document.createElement('span');
             icon.className = 'dtu-library-link-icon';
@@ -383,6 +359,7 @@
                     deps.renderLibraryTrendSection(trendSection, latestCrowdingResp, null, latestEventsResp);
                     markLibrarySubtree(trendSection.container);
                 } catch (eRenderTrend) {
+                    console.warn('[DTU After Dark] library chart failed, showing the fallback:', eRenderTrend);
                     var fallback = createLibraryFallbackTrendSection('Library occupancy is unavailable right now.');
                     try {
                         if (trendSection.container && trendSection.container.parentNode) {

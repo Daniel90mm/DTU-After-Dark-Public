@@ -109,7 +109,10 @@ globalThis.DTUAfterDarkBackground = true;
                     sendResponse({ ok: false, error: 'invalid_course' });
                     return;
                 }
-                const cacheId = courseCode.toUpperCase();
+                // The newest term asked for is part of the key: a cached answer from before a new exam term
+                // (Winter-2026 asked from December) must not hide that term's results.
+                const newestTerm = Array.isArray(message.semesters) && message.semesters.length ? String(message.semesters[0]).replace(/[^A-Za-z0-9-]/g, '') : '';
+                const cacheId = courseCode.toUpperCase() + (newestTerm ? '_' + newestTerm : '');
                 serveCached({
                     prefix: CACHE_PREFIX_GRADE,
                     id: cacheId,

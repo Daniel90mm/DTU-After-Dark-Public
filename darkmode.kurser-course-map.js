@@ -576,7 +576,7 @@
         '.dtu-cm-thumb .dtu-cm-grid{position:absolute;left:0;top:0;margin:0;transform-origin:0 0}',
         '.dtu-cm-thumb .dtu-skel-block{padding:14px}',
         '.dtu-cm-card button.dtu-cm-open{appearance:none;-webkit-appearance:none;position:absolute;left:0;right:0;bottom:0;z-index:1;display:flex;flex-direction:column;align-items:flex-start;gap:1px;margin:0;padding:18px 10px 7px;border:0!important;border-radius:0;background:linear-gradient(to top,var(--dtu-cw-tip-bg) 40%,transparent)!important;color:var(--dtu-cm-ink)!important;font:inherit;font-size:12px;line-height:1.35;text-align:left;cursor:pointer;outline:none}',
-        '.dtu-cm-card button.dtu-cm-open:focus-visible{text-decoration:underline}',
+        '.dtu-cm-card button.dtu-cm-open:focus-visible{text-decoration:underline;outline:2px solid var(--dtu-cw-accent);outline-offset:-2px}',
         '.dtu-cm-open b{font-weight:700}',
         '.dtu-cm-open span{color:var(--dtu-cm-muted)!important}',
         '.dtu-cm-btn{appearance:none;-webkit-appearance:none;display:inline-block;margin:0;padding:1px 8px;border:1px solid var(--dtu-cm-faint)!important;border-radius:4px;background:transparent!important;color:var(--dtu-cm-ink)!important;font:inherit;font-size:12px;line-height:18px;cursor:pointer;vertical-align:baseline}',
@@ -778,7 +778,11 @@
         document.removeEventListener('keydown', _state.onKey, true);
         document.removeEventListener('mousedown', _state.onDown, true);
         window.removeEventListener('resize', _state.onResize);
+        var focusWasInside = !!(_state.pop && _state.pop.contains(document.activeElement)) || document.activeElement === document.body;
         if (_state.button) _state.button.setAttribute('aria-expanded', 'false');
+        if (_state.button && _state.button.isConnected && focusWasInside) {
+            try { _state.button.focus({ preventScroll: true }); } catch (eF) { }
+        }
         _state = null;
     }
 
@@ -1058,7 +1062,10 @@
         return box;
     }
 
+    var COURSE_MAP_NEW_KEY = 'dtuAfterDarkCourseMapOpened'; // New label until the map is first opened
+
     function openCourseMap(button, pageCode) {
+        globalThis.DTUAfterDarkDom.markNewLabelSeen(COURSE_MAP_NEW_KEY);
         closeCourseMap();
         ensureStyles(STYLE_ID, CSS);
         var pop = el('div', 'dtu-cm-pop');
@@ -1083,7 +1090,10 @@
             hideMissing: readHideMissing(),
             data: null
         };
-        state.onKey = function (e) { if (e.key === 'Escape') closeCourseMap(); };
+        state.onKey = function (e) {
+            if (e.key === 'Escape') { closeCourseMap(); return; }
+            globalThis.DTUAfterDarkDom.keepTabInside(pop, e);
+        };
         state.onDown = function (e) {
             if (pop.contains(e.target) || button.contains(e.target)) return;
             closeCourseMap();
@@ -1095,6 +1105,7 @@
         document.addEventListener('mousedown', state.onDown, true);
         window.addEventListener('resize', state.onResize);
         _state = state;
+        try { pop.focus({ preventScroll: true }); } catch (eF) { }
 
         loadCourseMapData().then(function (data) {
             if (_state !== state) return;
@@ -1148,7 +1159,9 @@
         button.setAttribute('data-dtu-course-map', '1');
         button.setAttribute('aria-expanded', 'false');
         button.setAttribute('aria-haspopup', 'dialog');
-        button.appendChild(el('b', null, 'Open course map'));
+        var title = button.appendChild(el('b', null, 'Open course map'));
+        var isNew = globalThis.DTUAfterDarkDom.newLabel(COURSE_MAP_NEW_KEY);
+        if (isNew) title.appendChild(isNew);
         var caption = button.appendChild(el('span', null, 'Courses before ' + pageCode + ' and the courses that build on it'));
         button.addEventListener('click', function () {
             if (_state && _state.button === button) closeCourseMap();

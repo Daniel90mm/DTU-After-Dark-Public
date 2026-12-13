@@ -39,7 +39,7 @@ test('section summary: file and hosted videos counted with sizes, other topics i
         { topicId: '7', entry: { type: 'File', url: '/content/enforced/9-x/slides.pdf' } },
         { topicId: '8', entry: { type: 'Link', url: 'https://youtu.be/x' } }
     ]);
-    assert.deepEqual({ ...s }, { count: 2, bytes: 52291127 + 137139650, unknown: 0 });
+    assert.deepEqual({ ...s }, { count: 2, bytes: 52291127 + 137139650, unknown: 0, scorm: 0 });
     assert.equal(video.describe(s), '2 videos, 189 MB');
     assert.equal(video.describe({ count: 1, bytes: 2.4e9, unknown: 1 }), '1 video, over 2.4 GB');
     assert.equal(video.describe({ count: 0, bytes: 0, unknown: 0 }), '');
@@ -76,4 +76,24 @@ test('hosted video: not saved when the teacher blocks downloads, or the endpoint
     withDocument(evil.sb);
     assert.equal((await evil.video.saveVideo({ orgUnitId: '9', topicId: '5', name: 'L' })).ok, false);
     assert.ok(!evil.calls.some((c) => /evil/.test(c.url)), 'the token went to a non-Brightspace host');
+});
+
+test('SCORM packages: counted per section, saved as their own download through the original signed link', async () => {
+    const scorm = { type: 'ContentService', url: 'd2l:brightspace:content:eu-west-1:ten:scorm:pkg/latest', title: 'Rise lesson' };
+    const { video, calls, sb } = loadVideo([
+        [/oauth2\/token$/, json({ access_token: 'tok', expires_at: Date.now() / 1000 + 3600 })],
+        [/\/content\/pkg\/revisions\/latest\/resources/, json({ 'original:signed-urls': { value: 'https://content.eu-west-1.content-service.brightspace.com/pkg.zip?Signature=s' } })]
+    ]);
+    const s = await video.summarize('9', [{ topicId: '5', entry: scorm }, { topicId: '6', entry: hosted }]);
+    assert.equal(s.scorm, 1);
+    assert.equal(video.describe({ count: 0, bytes: 0, unknown: 0, scorm: 2 }), '2 interactive lessons');
+    assert.equal(video.describe({ count: 1, bytes: 5e7, unknown: 0, scorm: 1 }), '1 video, 50 MB, 1 interactive lesson');
+    const clicks = withDocument(sb);
+    assert.equal((await video.saveVideo({ orgUnitId: '9', topicId: '5', scormUrl: scorm.url, name: 'Rise lesson' })).ok, true);
+    const res = calls.find((c) => /resources/.test(c.url));
+    assert.match(res.url, /^https:\/\/api\.eu-west-1\.content-service\.brightspace\.com\/api\/ten\/content\/pkg\/revisions\/latest\/resources\?contextType=topic&contextId=5%3A9&resourceTypes=original:signed-urls&disposition=attachment$/);
+    assert.equal(res.opts.headers.Accept, 'application/json', 'the content service refuses the request without it');
+    assert.equal(clicks[0].href, 'https://content.eu-west-1.content-service.brightspace.com/pkg.zip?Signature=s');
+    assert.ok(!calls.some((c) => /pkg\.zip/.test(c.url)), 'the package is not fetched into memory');
+    assert.equal((await video.saveVideo({ orgUnitId: '9', topicId: '5', scormUrl: 'd2l:other', name: 'x' })).ok, false);
 });

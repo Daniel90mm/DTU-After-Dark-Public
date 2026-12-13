@@ -33,21 +33,21 @@ function fixture({ homepage = true } = {}) {
 }
 
 // darkmode.js holds the copy the extension runs (the darkmode.bus.js copy this
-// test used to lift was dead). Off until the student turns it on (Daniel, 2026-11-07).
-test('Course Search is off until stored, then accepts only a stored true', () => {
+// test used to lift was dead). On until the student turns it off (Daniel, 2026-11-26, after its dark mode).
+test('Course Search is on until a stored false', () => {
     const storage = makeLocalStorage();
     const { api } = extractFunctions('darkmode.js', ['isSearchWidgetEnabled'], {
         globals: { localStorage: storage, SEARCH_WIDGET_ENABLED_KEY: 'search' }
     });
-    assert.equal(api.isSearchWidgetEnabled(), false);
-    for (const v of ['false', 'yes', '1', '{}']) {
-        storage.setItem('search', v);
-        assert.equal(api.isSearchWidgetEnabled(), false);
-    }
-    storage.setItem('search', 'true');
     assert.equal(api.isSearchWidgetEnabled(), true);
+    for (const v of ['true', 'yes', '1', '{}']) {
+        storage.setItem('search', v);
+        assert.equal(api.isSearchWidgetEnabled(), true);
+    }
+    storage.setItem('search', 'false');
+    assert.equal(api.isSearchWidgetEnabled(), false);
 });
-test('off hides native navigation and widget, on restores their exact inline styles', () => {
+test('off hides the widget, on restores its exact inline style; the bar item stays hidden (it is in More)', () => {
     const f = fixture();
     f.api.enforceCourseSearchVisibility();
     assert.equal(f.widget.getAttribute('style'), 'display: none !important;');
@@ -55,8 +55,7 @@ test('off hides native navigation and widget, on restores their exact inline sty
     f.enable(true);
     f.api.enforceCourseSearchVisibility();
     assert.equal(f.widget.getAttribute('style'), 'padding: 3px;');
-    assert.equal(f.nav.getAttribute('style'), 'order: 2;');
-    assert.equal(f.nav.getAttribute('aria-hidden'), null);
+    assert.equal(f.nav.getAttribute('aria-hidden'), 'true');
 });
 test('idle passes write nothing whether Course Search is off or on', () => {
     const f = fixture();

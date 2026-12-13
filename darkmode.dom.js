@@ -339,8 +339,72 @@
         return wall - 3600000;
     }
 
+    // A modal dialog's Tab key handler: Tab and Shift+Tab cycle through the
+    // dialog's own controls and never reach the page behind it.
+    function keepTabInside(container, e) {
+        if (!container || !e || e.key !== 'Tab') return;
+        var focusables = Array.prototype.filter.call(
+            container.querySelectorAll('a[href], button, input, select, textarea, [tabindex]'),
+            function (n) { return !n.disabled && n.tabIndex >= 0 && n.getClientRects().length > 0 && !n.closest('[inert]'); });
+        var active = document.activeElement;
+        if (!focusables.length) { e.preventDefault(); container.focus(); return; }
+        var first = focusables[0];
+        var last = focusables[focusables.length - 1];
+        if (!container.contains(active)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+        else if (e.shiftKey && (active === first || active === container)) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && active === last) { e.preventDefault(); first.focus(); }
+    }
+
+    // True in the frame that launches Atomic Search. The page around it inverts that frame
+    // (ltiLaunchStyles in darkmode.dark-engine.styles.js, same selector), so dark mode here would
+    // turn Learn's launch step light grey before Atomic's own page loads.
+    function isAtomicSearchFrame() {
+        try {
+            var frame = window.frameElement;
+            return !!(frame && frame.matches('iframe[src*="resourceCode=dtu-644730"]'));
+        } catch (e) {
+            return false;
+        }
+    }
+
+    // "New" label on a feature until it is first used (Daniel, 2026-11-26; replaced the first-visit
+    // popups). Any stored value under key means used: each feature lives on one site, so the site's
+    // localStorage is enough. Inline !important styles: host pages paint their buttons' children.
+    // onAccent: the label sits on an accent-filled button, so it turns white with accent text.
+    function newLabelSeen(key) {
+        try { return localStorage.getItem(key) !== null; } catch (e) { return true; }
+    }
+
+    function newLabel(key, onAccent) {
+        if (newLabelSeen(key)) return null;
+        var label = markExt(document.createElement('span'));
+        label.className = 'dtu-new-label';
+        label.setAttribute('data-dtu-new-label', key);
+        label.textContent = 'New';
+        var s = label.style;
+        [['display', 'inline-block'], ['margin', '0 0 0 6px'], ['padding', '1px 6px'], ['border', '0'],
+            ['border-radius', '4px'], ['font-family', 'inherit'], ['font-size', '11px'], ['font-weight', '700'],
+            ['font-style', 'normal'], ['line-height', '1.4'], ['letter-spacing', '0'], ['text-transform', 'none'],
+            ['text-decoration', 'none'], ['vertical-align', 'middle'], ['white-space', 'nowrap'],
+            ['background', onAccent ? '#ffffff' : 'var(--dtu-ad-accent-deep, #990000)'],
+            ['color', onAccent ? 'var(--dtu-ad-accent-deep, #990000)' : 'var(--dtu-ad-accent-deep-on, #ffffff)']
+        ].forEach(function (p) { s.setProperty(p[0], p[1], 'important'); });
+        return label;
+    }
+
+    // Removes every element tagged data-dtu-new-label=key (the label and any hint line beside it).
+    function markNewLabelSeen(key) {
+        try { localStorage.setItem(key, '1'); } catch (e) { }
+        Array.prototype.forEach.call(document.querySelectorAll('[data-dtu-new-label="' + key + '"]'), function (n) { n.remove(); });
+    }
+
     globalThis.DTUAfterDarkDom = {
+        newLabel: newLabel,
+        newLabelSeen: newLabelSeen,
+        markNewLabelSeen: markNewLabelSeen,
+        isAtomicSearchFrame: isAtomicSearchFrame,
         markExt: markExt,
+        keepTabInside: keepTabInside,
         copenhagenParts: copenhagenParts,
         copenhagenDateIso: copenhagenDateIso,
         copenhagenTs: copenhagenTs,

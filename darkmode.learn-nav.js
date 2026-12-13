@@ -44,7 +44,7 @@
     // Settings -- so on a page where the anchor appears late, every feature pass
     // moved one of them and the two visibly traded places until the passes
     // stopped. Ranking them here makes the resting order the only stable one.
-    const AFTER_DARK_NAV_ORDER = ['dtu-settings-nav-item', 'dtu-library-nav-item'];
+    const AFTER_DARK_NAV_ORDER = ['dtu-settings-nav-item', 'dtu-library-nav-item', 'dtu-bus-nav-item'];
 
     function afterDarkNavRank(el) {
         if (!el || !el.classList) return -1;
@@ -251,6 +251,15 @@
                 try { window.open(spec.url, '_blank', 'noopener,noreferrer'); } catch (e) { }
             });
 
+            // spec.first: the item leads the menu (Course description in My Course), and D2L's first/last
+            // markers move with it.
+            if (spec.first && menu.firstElementChild) {
+                var oldFirst = menu.firstElementChild;
+                menu.insertBefore(item, oldFirst);
+                try { oldFirst.removeAttribute('first'); item.setAttribute('first', 'true'); } catch (eFirst) { }
+                return true;
+            }
+
             var insertBefore = menu.querySelector('d2l-menu-item[last], d2l-menu-item-link[last]') || null;
             if (insertBefore && insertBefore.parentNode === menu) {
                 menu.insertBefore(item, insertBefore);
@@ -341,6 +350,17 @@
         var panopto = { id: 'panopto', text: 'Panopto', url: 'https://panopto.dtu.dk/Panopto/Pages/Home.aspx' };
         var campusnet = { id: 'campusnet', text: 'CampusNet', url: 'https://campusnet.dtu.dk/cnnet/' };
 
+        // "Course description" leads the My Course menu on a course page (Daniel, 2026-12-05): kurser.dtu.dk/course/<code>,
+        // the code read from the bar title. Rooms without a DTU course code get no item.
+        var introHost = globalThis.DTUAfterDarkParticipantIntelHost;
+        var barTitle = queryFirstDeep('.d2l-navigation-s-title', document);
+        var courseCode = introHost && barTitle ? introHost.findIntelCourseCode(barTitle.textContent) : '';
+        if (courseCode) {
+            getNavDropdownTargets(/^My Course$/i).forEach(function (t) {
+                ensureExternalMenuItem(t.menu, { id: 'course-description', text: 'Course description', url: 'https://kurser.dtu.dk/course/' + encodeURIComponent(courseCode), first: true });
+            });
+        }
+
         getNavDropdownTargets(/^Student Resources$/i).forEach(function (t) {
             ensureExternalMenuItem(t.menu, panopto);
             ensureExternalMenuItem(t.menu, campusnet);
@@ -374,33 +394,6 @@
         });
     }
 
-    function removeDTULearnHelpDropdown() {
-        if (!isTopWindow()) return;
-        if (window.location.hostname !== 'learn.inside.dtu.dk') return;
-        if (!/^\/d2l\/home\/?$/.test(window.location.pathname)) return;
-
-        var mainWrapper = queryFirstDeep('.d2l-navigation-s-main-wrapper', document);
-        if (!mainWrapper) return;
-
-        var items = [];
-        try { items = Array.from(mainWrapper.querySelectorAll('.d2l-navigation-s-item')); } catch (e0) { items = []; }
-        items.forEach(function (item) {
-            if (!item || !item.querySelector) return;
-            if (item.classList && (item.classList.contains('dtu-library-nav-item') || item.classList.contains('dtu-settings-nav-item'))) return;
-
-            var text = '';
-            try {
-                var textEl = item.querySelector('.d2l-navigation-s-group-text')
-                    || item.querySelector('a.d2l-navigation-s-link')
-                    || item.querySelector('button.d2l-dropdown-opener');
-                text = normalizeWhitespace(textEl ? textEl.textContent : '').toLowerCase();
-            } catch (e1) { text = ''; }
-
-            if (text !== 'help') return;
-            try { item.remove(); } catch (e2) { }
-        });
-    }
-
     function isNavItemHidden(item) {
         if (!item) return true;
         try {
@@ -420,8 +413,18 @@
         }
     }
 
+    // D2L folds nav items that do not fit into its More menu by setting
+    // data-hidden="1" (zoom, narrow window). Ours fold too, and their More
+    // entries (syncFoldedMenuEntry) open them, so the bar never runs past the
+    // window edge. Any other hiding (d2l-hidden, a bare data-hidden) is undone.
     function applyAfterDarkNavItemVisibility(navItem) {
         if (!navItem || !navItem.style) return;
+        var folded = false;
+        try { folded = navItem.getAttribute('data-hidden') === '1'; } catch (eF) { folded = false; }
+        if (folded) {
+            if (navItem.style.getPropertyValue('display')) navItem.style.removeProperty('display');
+            return;
+        }
         try { if (navItem.hasAttribute('data-hidden')) navItem.removeAttribute('data-hidden'); } catch (e0) { }
         try {
             if (navItem.classList && navItem.classList.contains('d2l-hidden')) navItem.classList.remove('d2l-hidden');
@@ -528,10 +531,11 @@
 
     // The one builder for the extension's own nav items (Library, Settings): a
     // D2L-styled opener that click, Enter and Space all send through open().
-    function configureAfterDarkNavItem(navItem, itemClass, label, openerKey, open) {
+    function configureAfterDarkNavItem(navItem, itemClass, label, openerKey, open, newLabelKey) {
         if (!navItem) return;
         // Already wired: rebuilding would replace the opener on every feature
         // pass and drop keyboard focus from it (e.g. after closing the panel).
+        navItem._dtuFoldEntry = { label: label, openerKey: openerKey, open: open };
         var wiredOpener = navItem[openerKey];
         if (wiredOpener && wiredOpener.isConnected && navItem.contains(wiredOpener)) {
             applyAfterDarkNavItemVisibility(navItem);
@@ -563,6 +567,8 @@
 
         wrapper.appendChild(textSpan);
         wrapper.appendChild(chevron);
+        var isNew = newLabelKey ? globalThis.DTUAfterDarkDom.newLabel(newLabelKey) : null;
+        if (isNew) wrapper.appendChild(isNew);
         openerBtn.appendChild(wrapper);
         dropdown.appendChild(openerBtn);
         navItem.appendChild(dropdown);
@@ -623,7 +629,8 @@
     }
 
     function configureAfterDarkSettingsNavItem(navItem) {
-        configureAfterDarkNavItem(navItem, 'dtu-settings-nav-item', 'Settings', '_dtuSettingsOpener', openSettingsModalFromNav);
+        // The key is the one the old first-visit bubble used, so anyone who saw that sees no label.
+        configureAfterDarkNavItem(navItem, 'dtu-settings-nav-item', 'Settings', '_dtuSettingsOpener', openSettingsModalFromNav, 'dtuDarkModeOnboardingHintSeenV2');
     }
 
     function insertSettingsNavItem() {
@@ -707,9 +714,104 @@
         placeAfterDarkNavItem(mainWrapper, navItem);
     }
 
+    // D2L's More menu holds one hidden d2l-menu-item per nav item and shows the
+    // ones whose nav item it folded. Ours get the same: an entry that is shown
+    // while the nav item is folded and opens what the nav item opens.
+    function syncFoldedMenuEntry(mainWrapper, navItem) {
+        var info = navItem && navItem._dtuFoldEntry;
+        if (!info) return;
+        var menu = null;
+        try { menu = mainWrapper.querySelector('.d2l-navigation-s-more d2l-dropdown-menu > d2l-menu'); } catch (e0) { menu = null; }
+        if (!menu) return;
+        var cls = foldEntryClass(info.openerKey);
+        var entry = null;
+        try { entry = menu.querySelector(':scope > d2l-menu-item.' + cls); } catch (e1) { entry = null; }
+        if (!entry) {
+            entry = document.createElement('d2l-menu-item');
+            entry.className = cls;
+            entry.setAttribute('text', info.label);
+            markExt(entry);
+            entry.addEventListener('d2l-menu-item-select', function (event) {
+                var item = entry._dtuNavItem;
+                var entryInfo = item && item._dtuFoldEntry;
+                if (!entryInfo) return;
+                entryInfo.open(item[entryInfo.openerKey] || null, event);
+            });
+            menu.appendChild(entry);
+        }
+        entry._dtuNavItem = navItem;
+        var showWhenFolded = function () {
+            var folded = navItem.getAttribute('data-hidden') === '1';
+            if (entry.classList.contains('d2l-hidden') === folded) entry.classList.toggle('d2l-hidden', !folded);
+            // Our inline display:block from when it fitted would keep a folded item in the bar.
+            applyAfterDarkNavItemVisibility(navItem);
+        };
+        showWhenFolded();
+        // D2L folds and unfolds the item on every resize, after our passes.
+        if (navItem._dtuFoldObserver) navItem._dtuFoldObserver.disconnect();
+        navItem._dtuFoldObserver = new MutationObserver(showWhenFolded);
+        navItem._dtuFoldObserver.observe(navItem, { attributes: true, attributeFilter: ['data-hidden'] });
+    }
+
+    function foldEntryClass(openerKey) {
+        return 'dtu-fold-entry-' + openerKey.replace(/[^a-z]/gi, '').toLowerCase();
+    }
+
+    // Removes one of our nav items together with its More entry.
+    function removeAfterDarkNavItem(navItem) {
+        if (!navItem) return;
+        if (navItem._dtuFoldObserver) navItem._dtuFoldObserver.disconnect();
+        var info = navItem._dtuFoldEntry;
+        if (info) {
+            document.querySelectorAll('.d2l-navigation-s-more d2l-menu-item.' + foldEntryClass(info.openerKey)).forEach(function (entry) {
+                entry.remove();
+            });
+        }
+        navItem.remove();
+    }
+
+    // D2L lays out its bar as if More were hidden when it folded none of its own items, but the
+    // Atomic Search entry keeps More shown (darkmode.deadlines.js), so More can run past the
+    // window. Fold our own items, last first, until it fits; their More entries follow data-hidden.
+    // D2L unfolds only what it folded itself, so items folded here (data-dtu-folded) are unfolded
+    // here, first first, while More still fits (cc3e6045: Bus times stayed in More after a resize).
+    function foldAfterDarkNavItemsToFit(more) {
+        var bar = more && more.parentElement;
+        if (!bar) return;
+        var ours = bar.querySelectorAll(':scope > .dtu-settings-nav-item, :scope > .dtu-library-nav-item, :scope > .dtu-bus-nav-item');
+        var limit = document.documentElement.clientWidth;
+        var fits = function () { return more.getBoundingClientRect().right <= limit + 1; };
+        for (var u = 0; u < ours.length && fits(); u++) {
+            if (!ours[u].hasAttribute('data-dtu-folded')) continue;
+            if (ours[u].getAttribute('data-hidden') === '1') {
+                ours[u].removeAttribute('data-hidden');
+                if (!fits()) { ours[u].setAttribute('data-hidden', '1'); break; }
+            }
+            ours[u].removeAttribute('data-dtu-folded');
+        }
+        for (var i = ours.length - 1; i >= 0 && !fits(); i--) {
+            if (ours[i].getAttribute('data-hidden') !== '1') {
+                ours[i].setAttribute('data-hidden', '1');
+                ours[i].setAttribute('data-dtu-folded', '1');
+            }
+        }
+    }
+
+    // D2L measures its bar before our items exist. Ask it to measure again once
+    // an item of ours joins the bar, so it folds what no longer fits.
+    function requestNavRemeasure(navItem) {
+        if (!navItem || navItem._dtuRemeasured) return;
+        navItem._dtuRemeasured = true;
+        setTimeout(function () {
+            try { window.dispatchEvent(new Event('resize')); } catch (e0) { }
+        }, 0);
+    }
+
     function placeAfterDarkNavItem(mainWrapper, navItem) {
         if (!mainWrapper || !navItem) return;
         applyAfterDarkNavItemVisibility(navItem);
+        syncFoldedMenuEntry(mainWrapper, navItem);
+        requestNavRemeasure(navItem);
 
         var atomicItem = getAtomicSearchNavItem(mainWrapper);
         var helpItem = getHelpNavItem(mainWrapper);
@@ -738,7 +840,6 @@
         if (!isTopWindow()) return false;
         if (window.location.hostname !== 'learn.inside.dtu.dk') return false;
 
-        try { removeDTULearnHelpDropdown(); } catch (e0) { }
         try { insertSettingsNavItem(); } catch (e1) { }
         try { insertLibraryNavItem(); } catch (e2) { }
         try { insertDTULearnNavResourceLinks(); } catch (e3) { }
@@ -769,13 +870,16 @@
         globalThis.DTUAfterDarkLearnNavUi = {
             insertDTULearnNavResourceLinks: insertDTULearnNavResourceLinks,
             removeDTULearnNavResourceLinks: removeDTULearnNavResourceLinks,
-            removeDTULearnHelpDropdown: removeDTULearnHelpDropdown,
             insertSettingsNavItem: insertSettingsNavItem,
             insertLibraryNavItem: insertLibraryNavItem,
             afterDarkNavRank: afterDarkNavRank,
             afterDarkNavInsertRef: afterDarkNavInsertRef,
             placeAfterDarkNavItemAt: placeAfterDarkNavItemAt,
-            placeAfterDarkNavItemBefore: placeAfterDarkNavItemBefore
+            placeAfterDarkNavItemBefore: placeAfterDarkNavItemBefore,
+            configureAfterDarkNavItem: configureAfterDarkNavItem,
+            placeAfterDarkNavItem: placeAfterDarkNavItem,
+            removeAfterDarkNavItem: removeAfterDarkNavItem,
+            foldAfterDarkNavItemsToFit: foldAfterDarkNavItemsToFit
         };
     } catch (eExpose) { }
 

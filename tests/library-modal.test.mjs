@@ -227,7 +227,19 @@ const { api: crowdApi } = extractFunctions('darkmode.library-data.js', [
     'buildLibraryCrowdingConfidenceLine',
     'formatLibraryWeekdayObservations',
     'normalizeLibraryWeekdayKey',
-    'parseLibraryIntLoose'
+    'parseLibraryIntLoose',
+    'parseLibraryNumLoose',
+    'normalizeLibraryHourRows',
+    'readLibraryPeriodUsual',
+    'libraryPeriodEntry',
+    'libraryPeriodNoun',
+    'libraryHolidayLabel',
+    'buildLibraryPeriodLabel',
+    'formatLibraryBasisDate',
+    'joinLibraryList',
+    'buildLibraryUsualLabel',
+    'buildLibraryNoUsualNote',
+    'libraryBasisDayWord'
 ], { prelude: "var LIBRARY_WEEK_ORDER = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];" });
 const { api: trendApi } = extractFunctions('darkmode.library-trend.js', ['getLibraryChartMaxValue'], {
     prelude: "var LIBRARY_WEEK_ORDER = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];"
@@ -365,4 +377,86 @@ test('a library feed item links only to an https URL; script, data and http link
     }, 'events');
     assert.equal(body.children.length, 4, 'every item still shows');
     assert.deepEqual(body.children.map(row => row.href || ''), ['', '', '', 'https://www.bibliotek.dtu.dk/en/event']);
+});
+
+// Worker periodUsual (infra src/period-usual.js) as background.library.js hands it over.
+function periodHistorical(overrides = {}) {
+    const wd = {};
+    // Today is Wednesday 2 Dec 2026; each other weekday is its next date.
+    const dates = { thursday: '2026-12-03', friday: '2026-12-04', saturday: '2026-12-05', sunday: '2026-12-06', monday: '2026-12-07', tuesday: '2026-12-08' };
+    Object.keys(dates).forEach((d) => {
+        wd[d] = { date: dates[d], period: { type: 'exam', name: 'winter_exam', week: 1 }, source: 'none', basisKind: 'weekdays', basisDates: [], hourly: [] };
+    });
+    wd.saturday.basisKind = 'same_weekday'; wd.sunday.basisKind = 'same_weekday';
+    wd.wednesday = { date: '2026-12-02', period: { type: 'teaching', name: 'autumn_teaching', week: 14 }, source: 'this_period', basisDates: ['2026-11-25', '2026-11-18'], hourly: [{ hour: 10, avgNow: 351 }] };
+    return { period_usual: Object.assign({ today: '2026-12-02', weekdays: wd }, overrides) };
+}
+
+test('the period usual line is used only when the worker built it for today', () => {
+    assert.ok(crowdApi.readLibraryPeriodUsual(periodHistorical(), '2026-12-02'));
+    assert.equal(crowdApi.readLibraryPeriodUsual(periodHistorical(), '2026-12-03'), null, 'yesterday\'s copy is not today\'s comparison');
+    assert.equal(crowdApi.readLibraryPeriodUsual({}, '2026-12-02'), null, 'older worker');
+    const missing = periodHistorical(); delete missing.period_usual.weekdays.friday;
+    assert.equal(crowdApi.readLibraryPeriodUsual(missing, '2026-12-02'), null, 'all seven weekdays or none');
+    const odd = periodHistorical(); odd.period_usual.weekdays.monday.source = 'guess';
+    assert.equal(crowdApi.readLibraryPeriodUsual(odd, '2026-12-02').monday.source, 'none');
+});
+
+test('the legend names the days the dashed line comes from, and the period label names the week', () => {
+    const pu = crowdApi.readLibraryPeriodUsual(periodHistorical(), '2026-12-02');
+    pu.monday.anyWeekday = false; // as a teaching Monday
+    const wed = { weekdayName: 'wednesday', periodUsual: pu, hasWeekdaySpecificHistory: true };
+    assert.equal(crowdApi.buildLibraryUsualLabel(wed), 'Last 2 Wednesdays');
+    assert.equal(crowdApi.buildLibraryPeriodLabel(wed), 'Teaching week 14');
+    assert.equal(crowdApi.buildLibraryNoUsualNote(wed), '');
+    assert.equal(crowdApi.buildLibraryCrowdingConfidenceLine(Object.assign({ todaySamples: [] }, wed)),
+        'Usual: Wednesdays earlier in this teaching period (18 Nov and 25 Nov).');
+    const mon = { weekdayName: 'monday', periodUsual: pu, hasWeekdaySpecificHistory: false };
+    assert.equal(crowdApi.buildLibraryPeriodLabel(mon), 'Exam period');
+    assert.equal(crowdApi.buildLibraryNoUsualNote(mon), 'No earlier Monday in this exam period yet');
+    assert.equal(crowdApi.buildLibraryCrowdingConfidenceLine(Object.assign({ todaySamples: [] }, mon)),
+        'This exam period has no earlier Monday to compare with yet.');
+    pu.monday.source = 'last_year'; pu.monday.basisDates = ['2025-12-08', '2025-12-15'];
+    assert.equal(crowdApi.buildLibraryUsualLabel(mon), 'Mondays last year');
+    assert.match(crowdApi.buildLibraryCrowdingConfidenceLine(Object.assign({ todaySamples: [] }, mon)), /last year's exam period \(8 Dec 2025 and 15 Dec 2025\)/);
+    assert.equal(crowdApi.buildLibraryUsualLabel({ weekdayName: 'friday', hasWeekdaySpecificHistory: true }), 'Usual Fridays', 'older worker keeps the old name');
+});
+
+test('the period usual line is dropped when an entry is for the wrong date or today is outside the calendar', () => {
+    const shifted = periodHistorical(); shifted.period_usual.weekdays.monday.date = '2026-11-30';
+    assert.equal(crowdApi.readLibraryPeriodUsual(shifted, '2026-12-02'), null, 'last Monday is not the next Monday');
+    const unknown = periodHistorical(); unknown.period_usual.weekdays.wednesday.period = { type: 'unknown' };
+    assert.equal(crowdApi.readLibraryPeriodUsual(unknown, '2026-12-02'), null, 'outside the calendar the old averages are used');
+    const empty = periodHistorical();
+    Object.assign(empty.period_usual.weekdays.thursday, { source: 'this_period', basisDates: ['2026-11-26'], hourly: [] });
+    const e = crowdApi.readLibraryPeriodUsual(empty, '2026-12-02').thursday;
+    assert.equal(e.source, 'none', 'a comparison with no hours is none');
+    assert.equal(e.basisDates.length, 0);
+});
+
+test('exam weekdays are named as weekdays, breaks and one-day holidays as not stored', () => {
+    const h = periodHistorical();
+    Object.assign(h.period_usual.weekdays.thursday, { source: 'this_period', basisDates: ['2026-12-01', '2026-11-30'], hourly: [{ hour: 10, avgNow: 300 }] });
+    h.period_usual.weekdays.saturday.period = { type: 'break', name: 'break_after_winter_exam' };
+    h.period_usual.weekdays.sunday.period = { type: 'holiday', name: 'ascension_day' };
+    const pu = crowdApi.readLibraryPeriodUsual(h, '2026-12-02');
+    const thu = { weekdayName: 'thursday', periodUsual: pu, hasWeekdaySpecificHistory: true };
+    assert.equal(crowdApi.buildLibraryUsualLabel(thu), 'Last 2 weekdays');
+    assert.equal(crowdApi.buildLibraryCrowdingConfidenceLine(Object.assign({ todaySamples: [] }, thu)),
+        'Usual: weekdays earlier in this exam period (30 Nov and 1 Dec).');
+    assert.equal(crowdApi.buildLibraryNoUsualNote({ weekdayName: 'friday', periodUsual: pu }), 'No earlier weekday in this exam period yet');
+    assert.equal(crowdApi.buildLibraryNoUsualNote({ weekdayName: 'saturday', periodUsual: pu }), 'No comparable Saturday stored');
+    assert.equal(crowdApi.buildLibraryNoUsualNote({ weekdayName: 'sunday', periodUsual: pu }), 'No comparable Sunday stored');
+    assert.equal(crowdApi.buildLibraryCrowdingConfidenceLine({ todaySamples: [], weekdayName: 'saturday', periodUsual: pu }),
+        'No comparable Saturday is stored yet.');
+});
+
+test('one comparable day gives a line but no busier or quieter sentence', () => {
+    const h = periodHistorical(); h.period_usual.weekdays.wednesday.basisDates = ['2026-11-25'];
+    const pu = crowdApi.readLibraryPeriodUsual(h, '2026-12-02');
+    const model = { weekdayName: 'wednesday', periodUsual: pu, hasWeekdaySpecificHistory: true, isWithinDisplayHours: true,
+        typicalNow: 350, snapshot: { hasCurrent: true, visitors: 600 } };
+    assert.equal(crowdApi.buildLibraryCrowdingInsightLine(model), '');
+    pu.wednesday.basisDates = ['2026-11-25', '2026-11-18'];
+    assert.equal(crowdApi.buildLibraryCrowdingInsightLine(model), 'Busier than usual for this hour.');
 });

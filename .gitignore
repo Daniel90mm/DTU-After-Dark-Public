@@ -22,6 +22,7 @@
 !/darkmode.css
 !/darkmode.js
 !/darkmode.dom.js
+!/darkmode.loop-guard.js
 !/darkmode.shadow-hook.page.js
 !/darkmode.url-pause.js
 !/darkmode.feature-flags.js
@@ -42,6 +43,7 @@
 !/darkmode.ics.js
 !/darkmode.deadlines.timeline.js
 !/darkmode.deadlines.js
+!/darkmode.due-date-labels.js
 !/darkmode.dark-engine.page-cases.js
 !/darkmode.dark-engine.styles.js
 !/darkmode.dark-engine.js
@@ -49,6 +51,9 @@
 !/darkmode.learn-accent-shell.js
 !/darkmode.learn-nav.js
 !/darkmode.learn-shell.js
+!/darkmode.learn-tab-title.js
+!/darkmode.learn-drafts.js
+!/darkmode.learn-place.js
 !/darkmode.settings.bridge.js
 !/darkmode.settings.pause.js
 !/darkmode.settings.footer.js
@@ -79,6 +84,7 @@
 !/darkmode.lessons-bulk.pdf-ink.js
 !/darkmode.lessons-bulk.activity.js
 !/darkmode.lessons-bulk.video.js
+!/darkmode.lessons-bulk.history.js
 !/darkmode.lessons-bulk.js
 !/darkmode.participant-intel-backfill.js
 !/darkmode.participant-intel-core.js
@@ -93,6 +99,7 @@
 /docs/*
 !/docs/CODEBASE.md
 !/docs/IDEAS.md
+!/docs/IDEAS-DREAM-2026-12-06.md
 !/docs/PRIVACY.md
 !/docs/STORE_LISTING.md
 
@@ -127,17 +134,26 @@
 !/tests/
 /tests/*
 !/tests/lessons-bulk-activity.test.mjs
+!/tests/loop-guard.test.mjs
 !/tests/lessons-bulk-video.test.mjs
+!/tests/lessons-bulk-history.test.mjs
 !/tests/lessons-bulk-pdf-ink.test.mjs
 !/tests/dom-deep-roots.test.mjs
 !/tests/deadlines.test.mjs
+!/tests/due-date-labels.test.mjs
 !/tests/skeleton.test.mjs
+!/tests/learn-tab-title.test.mjs
+!/tests/learn-drafts.test.mjs
 !/tests/exam-stats.test.mjs
+!/tests/nav-order-fold.test.mjs
+!/tests/lessons-bulk-coverage.test.mjs
+!/tests/legacy-html-editor.test.mjs
 !/tests/course-search.test.mjs
 !/tests/participant-intel.test.mjs
 !/tests/grade-settings.test.mjs
 !/tests/course-eval-settings.test.mjs
 !/tests/campusnet-gpa.test.mjs
+!/tests/new-labels.test.mjs
 !/tests/bus-config.test.mjs
 !/tests/library-modal.test.mjs
 !/tests/public-boundary-audit.test.mjs
@@ -151,8 +167,10 @@
 !/tests/security-data-stress.test.mjs
 !/tests/bus-stress.test.mjs
 !/tests/settings-toggles.test.mjs
+!/tests/settings-filter-undo.test.mjs
 !/tests/packaging.test.mjs
 !/tests/smart-room-linker.test.mjs
+!/tests/course-links.test.mjs
 !/tests/stylesheet.test.mjs
 !/tests/textbooks.test.mjs
 !/tests/url-pause.test.mjs
@@ -161,6 +179,7 @@
 !/tests/accent-theme.test.mjs
 !/tests/mojangles.test.mjs
 !/tests/learn-nav-links.test.mjs
+!/tests/learn-place.test.mjs
 !/tests/content-shortcut.test.mjs
 !/tests/nav-item-visibility.test.mjs
 !/tests/bus-widget.test.mjs

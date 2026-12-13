@@ -230,6 +230,7 @@
         '.dtu-pi-change{font-size:14px;color:var(--dtu-pi-ink)!important}',
         '.dtu-pi-change b{font-weight:700}',
         '.dtu-pi-note{font-size:13px;line-height:1.45;color:var(--dtu-pi-muted)!important}',
+        '.dtu-pi-new-how{margin-top:-4px;font-size:13px;line-height:1.45;color:var(--dtu-pi-muted)!important}',
         '.dtu-pi-spark{display:block;width:100%;height:48px;overflow:visible}',
         '.dtu-pi-spark polyline{fill:none!important;stroke:var(--dtu-pi-bar)!important;stroke-width:1.5;stroke-linejoin:round}',
         '.dtu-pi-spark line{stroke:var(--dtu-pi-hair)!important;stroke-width:1}',
@@ -438,6 +439,7 @@
     }
 
     var PI_VISIBLE_PROGRAMS = 6;
+    var PROGRAM_FILTER_NEW_KEY = 'dtuAfterDarkProgramFilterUsed';
     var piShowAllPrograms = false;
 
     function buildCompositionColumn(sorted, totalWithProgram, totalUsers, loadedUsers, selfProgram) {
@@ -447,11 +449,18 @@
         var meta = loadedUsers < totalUsers
             ? 'First ' + loadedUsers + ' of ' + totalUsers + ' users, ' + totalWithProgram + ' with a program listed'
             : totalWithProgram + ' of ' + totalUsers + ' ' + (totalUsers === 1 ? 'user has' : 'users have') + ' a program listed';
-        col.appendChild(makePiHead('Course composition', meta));
+        var head = col.appendChild(makePiHead('Course composition', meta));
 
         if (!sorted.length) {
             col.appendChild(makePiEl('div', 'dtu-pi-note', 'No study programs are listed for the users on this page.'));
             return col;
+        }
+        // New label and a how-to line until a program is first clicked: the filter is easy to miss.
+        var isNew = globalThis.DTUAfterDarkDom.newLabel(PROGRAM_FILTER_NEW_KEY);
+        if (isNew) {
+            head.firstChild.appendChild(isNew);
+            var how = col.appendChild(makePiEl('div', 'dtu-pi-new-how', 'Click a program to show only its students.'));
+            how.setAttribute('data-dtu-new-label', PROGRAM_FILTER_NEW_KEY);
         }
 
         var maxCount = sorted[0].count || 1;
@@ -665,6 +674,7 @@
         }
         function hide() { popover.hidden = true; }
         function toggle() {
+            globalThis.DTUAfterDarkDom.markNewLabelSeen(PROGRAM_FILTER_NEW_KEY);
             piProgramFilter = piProgramFilter === entry.program ? '' : entry.program;
             Array.prototype.forEach.call(list.children, function (r) {
                 r.setAttribute('aria-pressed', r.getAttribute('data-program') === piProgramFilter ? 'true' : 'false');

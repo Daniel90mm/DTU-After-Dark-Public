@@ -406,6 +406,128 @@ test('nearby exams: same day, one day apart, ranges count every day', () => {
     assert.deepEqual(plain(core.nearbyExams({ code: 'X', date: null }, planned)), []);
 });
 
+test('plan snapshot: planned periods and basket slots, made-up courses and bad entries out', () => {
+    const snapshot = core.buildPlanSnapshot([
+        { code: '02451', name: 'Intro ML', period: { season: 'E', year: 2026 }, month: null },
+        { code: 'custom:Thesis', name: 'Thesis', period: { season: 'F', year: 2027 }, month: null },
+        { code: '34539', name: 'June course', season: 'S', year: 2027, month: 6 },
+        { code: '99999', name: 'Bad season', season: 'X', year: 2027, month: null },
+        { code: '02451', name: 'Intro ML again', season: 'E', year: 2026, month: null }
+    ], [
+        { code: '02110', name: 'ADS 2', seasons: ['E', 'F', 'E'], slot: 'E3A, F4A' },
+        { code: 'bad', name: 'Bad code', seasons: ['E'], slot: 'E1A' }
+    ]);
+    assert.deepEqual(plain(snapshot), {
+        planned: [
+            { code: '02451', name: 'Intro ML', season: 'E', year: 2026, month: null },
+            { code: '34539', name: 'June course', season: 'S', year: 2027, month: 6 }
+        ],
+        basket: [{ code: '02110', name: 'ADS 2', seasons: ['E', 'F'], scheduleSlots: ['E3A', 'F4A'] }]
+    });
+    assert.throws(() => core.buildPlanSnapshot(null, []), /needs planned and basket arrays/);
+    assert.deepEqual(plain(core.normalizePlanSnapshot(null)), { planned: [], basket: [] });
+    assert.deepEqual(plain(core.normalizePlanSnapshot({ planned: [{ code: '02451', season: 'E', year: '2026' }, { code: 'x' }], basket: 'no' })),
+        { planned: [{ code: '02451', name: '', season: 'E', year: 2026, month: null }], basket: [] }, 'corrupt stored entries are skipped, not thrown');
+});
+
+test('schedule slots come from the placement lines only', () => {
+    const slots = (scheduleText) => plain(core.courseScheduleSlots({ scheduleText, examText: 'E9Z', volume: '2026-2027' }));
+    assert.deepEqual(slots('Autumn E2B (Thurs 8-12)'), ['E2B']);
+    assert.deepEqual(slots('Autumn E3A (Tues 8-12); Spring F4A (Tues 13-17)'), ['E3A', 'F4A']);
+    assert.deepEqual(slots('Autumn E2B (Thurs 8-12); In the August version (course 01037) E1A is covered'), ['E2B'],
+        'a slot in a later prose line places nothing, as in coursePageExams');
+    assert.deepEqual(slots('June'), []);
+    assert.throws(() => core.courseScheduleSlots(null), /needs the course page fields/);
+});
+
+test('fits your plan: same slot, and exams on the same day or one day either way', () => {
+    const page = (scheduleText, examText) => core.parseCourseExamFields(
+        '<h2>2026/2027</h2><table>'
+        + '<tr><td><label>Schedule</label></td><td>' + scheduleText + '</td></tr>'
+        + '<tr><td><label>Date of examination</label></td><td>' + examText + '</td></tr>'
+        + '<tr><td><label>Type of assessment</label></td><td>Written examination</td></tr>'
+        + '<tr><td><label>Exam duration</label></td><td>Written exam: 4 hours</td></tr></table>');
+    // The viewed course is 02110 itself: Autumn E2B, exam Thu 10 Dec 2026.
+    const viewed = { code: '02110', fields: fields('02110'), exams: core.coursePageExams('02110', fields('02110'), sections, '2026-11-11') };
+    assert.equal(viewed.exams[0].result.date, '2026-12-10');
+    const planned = (code, scheduleText, examText, season = 'E', year = 2026) =>
+        ({ code, kind: 'planned', fields: page(scheduleText, examText), period: { season, year } });
+    // 02451 in the plan at E2B: same teaching slot and same exam day.
+    let fit = core.planFitLines(viewed, [planned('02451', 'Autumn E2B (Thurs 8-12)', 'E2B')], sections, '2026-11-11');
+    assert.deepEqual(plain(fit), {
+        schedule: ['Same slot as 02451 in your plan.'],
+        exams: [{ label: 'Autumn 2026', lines: ['Same day as your 02451 exam.'] }]
+    });
+    // E3A examines Fri 11 Dec, one day after the viewed exam; E2A on Wed 9 Dec, one day before.
+    fit = core.planFitLines(viewed, [
+        planned('02451', 'Autumn E3A', 'E3A'),
+        planned('99998', 'Autumn E2A', 'E2A'),
+        planned('34034', 'Autumn E1A', 'E1A')
+    ], sections, '2026-11-11');
+    assert.deepEqual(plain(fit.exams), [{
+        label: 'Autumn 2026',
+        lines: ['Exam 1 day before your 02451 exam.', 'Exam 1 day after your 99998 exam.']
+    }], 'E1A on 7 Dec is three days away and gets no line; order is the nearby order');
+    assert.deepEqual(plain(fit.schedule), [], 'no shared slot, no schedule line');
+    // Basket wording, and the viewed course is never compared with itself.
+    fit = core.planFitLines(viewed, [
+        planned('02110', 'Autumn E2B', 'E2B'),
+        { code: '02451', kind: 'basket', fields: page('Autumn E2B', 'E3A'), period: { season: 'E', year: 2026 } }
+    ], sections, '2026-11-11');
+    assert.deepEqual(plain(fit.schedule), ['Same slot as 02451 in your basket.']);
+    assert.deepEqual(plain(fit.exams), [{ label: 'Autumn 2026', lines: ['Exam 1 day before 02451 in your basket.'] }]);
+    // A candidate whose page could not be read: a basket entry still compares by its saved
+    // slot text for the schedule line, a planned entry compares by nothing.
+    fit = core.planFitLines(viewed, [
+        { code: '02451', kind: 'basket', fields: null, scheduleSlots: ['E2B'], period: { season: 'E', year: 2026 } },
+        { code: '02002', kind: 'planned', fields: null, scheduleSlots: ['E2B'], period: { season: 'E', year: 2026 } }
+    ], sections, '2026-11-11');
+    assert.deepEqual(plain(fit), { schedule: ['Same slot as 02451 in your basket.'], exams: [] });
+    // The same slot in another year's term is no clash: taken in autumn 2024, or planned
+    // for autumn 2027 while the page is the 2026/2027 catalogue.
+    fit = core.planFitLines(viewed, [
+        planned('02451', 'Autumn E2B', 'E1A', 'E', 2024),
+        planned('02452', 'Autumn E2B', 'E1A', 'E', 2027),
+        planned('02453', 'Spring F2B', 'F2B', 'F', 2027)
+    ], sections, '2026-11-11');
+    assert.deepEqual(plain(fit.schedule), [], 'other years and other terms share no slot');
+    assert.throws(() => core.planFitLines(null, [], sections, '2026-11-11'), /course being viewed/);
+    assert.throws(() => core.planFitLines(viewed, null, sections, '2026-11-11'), /candidate array/);
+});
+
+test('fits your plan: a candidate counts only in its planned period', () => {
+    const twoTerm = Object.assign({}, fields('02110'), {
+        scheduleText: 'Autumn E2A (Mon 8-12); Spring F2A (Mon 8-12)', examText: 'E2A, F2A'
+    });
+    const viewed = { code: '02110', fields: fields('02110'), exams: core.coursePageExams('02110', fields('02110'), sections, '2026-11-11') };
+    // 99999 is planned for spring 2027 (exam 19 May 2027). Its autumn exam on 9 Dec is one day
+    // before the viewed 10 Dec exam, but that is not the period it is planned for.
+    const spring = { code: '99999', kind: 'planned', fields: twoTerm, period: { season: 'F', year: 2027 } };
+    let fit = core.planFitLines(viewed, [spring], sections, '2026-11-11');
+    assert.deepEqual(plain(fit.exams), [], 'the autumn exam of a spring-planned course is not compared');
+    const autumn = { code: '99999', kind: 'planned', fields: twoTerm, period: { season: 'E', year: 2026 } };
+    fit = core.planFitLines(viewed, [autumn], sections, '2026-11-11');
+    assert.deepEqual(plain(fit.exams), [{ label: 'Autumn 2026', lines: ['Exam 1 day after your 99999 exam.'] }]);
+    assert.equal(core.planPeriodLabel({ season: 'S', year: 2027, month: 6 }), 'June 2027');
+    assert.equal(core.planPeriodLabel({ season: 'S', year: 2027, month: null }), null);
+    assert.equal(core.planPeriodLabel({ season: 'J', year: 2027 }), 'January 2027');
+});
+
+test('fits your plan: a basket course weighed for summer counts at its own month', () => {
+    const juneFields = {
+        scheduleText: 'June', examText: 'The last day of the 3-weeks teaching',
+        assessmentText: 'Written examination', durationText: '', name: 'June course', volume: '2026-2027'
+    };
+    const viewedExams = core.coursePageExams('34539', juneFields, sections, '2026-11-11');
+    assert.deepEqual(plain(viewedExams.map((e) => [e.label, e.result.date])), [['June 2027', '2027-06-24']]);
+    const viewed = { code: '34539', fields: juneFields, exams: viewedExams };
+    const fit = core.planFitLines(viewed, [
+        { code: '99997', kind: 'basket', fields: juneFields, period: { season: 'S', year: 2027 } }
+    ], sections, '2026-11-11');
+    assert.deepEqual(plain(fit.exams), [{ label: 'June 2027', lines: ['Same day as 99997 in your basket.'] }]);
+    assert.deepEqual(plain(fit.schedule), [], 'a 3-week course has no schedule slot to share');
+});
+
 test('periods after the covered ones are listed for the student\'s own dates', () => {
     const periods = ['13 weeks autumn 2026', 'January 2027', '13 weeks spring 2027', 'June/July/August 2027', '13 weeks autumn 2027',
         'January 2028', '13 weeks spring 2028', '13 weeks autumn 2028']
@@ -564,6 +686,7 @@ test('a failed exam schedule button insert does not block the next try', async (
             getCore: () => ({ selectSchedulePeriods: () => ['E26'] }),
             dep: (name) => ({ isTopWindow: () => true, isFeatureFlagEnabled: () => true })[name],
             removeStudyplanExamSchedule() {},
+            savePlanSnapshot() {},
             plannerPeriodTables: () => [{ period: { key: 'E26' } }],
             loadExamTable: () => { loads++; return Promise.resolve({ sections: [] }); },
             scheduleButtonPlace: () => { if (failPlace) throw new Error('planner changed'); return null; },
@@ -578,4 +701,229 @@ test('a failed exam schedule button insert does not block the next try', async (
     failPlace = false;
     api.insertStudyplanExamScheduleButtons();
     assert.equal(loads, 2);
+});
+
+test('the planner page saves its plan snapshot for kurser, only when it changes', () => {
+    const writes = [];
+    let basket = [{ code: '02110', name: 'ADS 2', seasons: ['E'], slot: 'E3A' }];
+    const tables = [
+        { table: { courses: [{ code: '02451', name: 'Intro ML', month: null }, { code: 'custom:Thesis', name: 'Thesis', month: null }] }, period: { season: 'E', year: 2026 } },
+        { table: { courses: [{ code: '34539', name: 'June course', month: 6 }] }, period: { season: 'S', year: 2027 } }
+    ];
+    const { api } = extractFunctions('darkmode.studyplan-exam-schedule.js', ['savePlanSnapshot'], {
+        prelude: "var _lastPlanText = null;\nvar PLAN_STORAGE_KEY = 'dtuAfterDarkPlanV1';",
+        globals: {
+            getCore: () => core,
+            basketCourses: () => basket,
+            plannedCourses: (table) => table.courses,
+            isCustom: (code) => String(code).indexOf('custom:') === 0,
+            dep: (name) => ({ storageLocalSet: (items) => writes.push(items) })[name]
+        }
+    });
+    api.savePlanSnapshot(tables);
+    assert.deepEqual(plain(writes), [{
+        dtuAfterDarkPlanV1: {
+            planned: [
+                { code: '02451', name: 'Intro ML', season: 'E', year: 2026, month: null },
+                { code: '34539', name: 'June course', season: 'S', year: 2027, month: 6 }
+            ],
+            basket: [{ code: '02110', name: 'ADS 2', seasons: ['E'], scheduleSlots: ['E3A'] }]
+        }
+    }], 'custom planner courses are left out');
+    api.savePlanSnapshot(tables);
+    assert.equal(writes.length, 1, 'an unchanged plan is not written again');
+    basket = null;
+    api.savePlanSnapshot(tables);
+    assert.equal(writes.length, 1, 'a basket box that is not there yet does not erase the snapshot');
+    basket = [{ code: '02110', name: 'ADS 2', seasons: ['F'], slot: 'F3A' }];
+    api.savePlanSnapshot(tables);
+    assert.equal(writes.length, 2, 'a changed basket is written');
+});
+
+// ===== Kurser exam date fit lines, on a fake page =====
+
+class PlanFitElement {
+    constructor(tagName) {
+        this.tagName = tagName;
+        this.children = [];
+        this.parentNode = null;
+        this.attributes = {};
+        this.style = {};
+        this._text = '';
+        this._root = false;
+        this.innerHTML = '';
+    }
+    get parentElement() { return this.parentNode; }
+    get textContent() {
+        let text = this._text;
+        this.children.forEach((c) => { if (c.textContent) text += (text ? ' ' : '') + c.textContent; });
+        return text;
+    }
+    set textContent(value) {
+        this._text = String(value == null ? '' : value);
+        this.children.forEach((c) => { c.parentNode = null; });
+        this.children = [];
+    }
+    get isConnected() {
+        let node = this;
+        while (node.parentNode) node = node.parentNode;
+        return !!node._root;
+    }
+    get nextSibling() {
+        if (!this.parentNode) return null;
+        const siblings = this.parentNode.children;
+        return siblings[siblings.indexOf(this) + 1] || null;
+    }
+    appendChild(child) {
+        if (child.parentNode) child.remove();
+        child.parentNode = this;
+        this.children.push(child);
+        return child;
+    }
+    insertBefore(node, ref) {
+        if (node.parentNode) node.remove();
+        node.parentNode = this;
+        const at = ref ? this.children.indexOf(ref) : -1;
+        if (at < 0) this.children.push(node); else this.children.splice(at, 0, node);
+        return node;
+    }
+    setAttribute(name, value) { this.attributes[name] = String(value); }
+    getAttribute(name) { return name in this.attributes ? this.attributes[name] : null; }
+    remove() {
+        if (!this.parentNode) return;
+        const siblings = this.parentNode.children;
+        siblings.splice(siblings.indexOf(this), 1);
+        this.parentNode = null;
+    }
+}
+
+function planFitMatches(element, selector) {
+    if (selector === 'td > label') return element.tagName === 'label' && element.parentNode && element.parentNode.tagName === 'td';
+    const attr = /^\[(.+)\]$/.exec(selector);
+    if (attr) return element.getAttribute(attr[1]) !== null;
+    return element.tagName === selector;
+}
+
+class PlanFitDocument {
+    constructor() {
+        this.documentElement = new PlanFitElement('html');
+        this.documentElement._root = true;
+        this.head = new PlanFitElement('head');
+        this.body = new PlanFitElement('body');
+        this.readyState = 'complete';
+        this.documentElement.appendChild(this.head);
+        this.documentElement.appendChild(this.body);
+    }
+    createElement(tagName) { return new PlanFitElement(tagName); }
+    createTextNode(text) { const node = new PlanFitElement('#text'); node._text = String(text); return node; }
+    querySelectorAll(selector) {
+        const found = [];
+        const visit = (element) => {
+            if (planFitMatches(element, selector)) found.push(element);
+            element.children.forEach(visit);
+        };
+        visit(this.documentElement);
+        return found;
+    }
+    querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+}
+
+function planFitCoursePage(schedule, exam) {
+    return '<h2>2026/2027</h2><table>'
+        + '<tr><td><label>Schedule</label></td><td>' + schedule + '</td></tr>'
+        + '<tr><td><label>Date of examination</label></td><td>' + exam + '</td></tr>'
+        + '<tr><td><label>Type of assessment</label></td><td>Written examination</td></tr>'
+        + '<tr><td><label>Exam duration</label></td><td>Written exam: 4 hours</td></tr></table>';
+}
+
+function loadKurserPlanFit({ plan = null, candidates = {}, code = '02110', html = null } = {}) {
+    const document = new PlanFitDocument();
+    const table = document.createElement('table');
+    const body = document.createElement('tbody');
+    table.appendChild(body);
+    document.body.appendChild(table);
+    const rows = {};
+    [['Schedule', 'Autumn E2B (Thurs 8-12)'], ['Date of examination', 'E2B']].forEach(([label, value]) => {
+        const tr = document.createElement('tr');
+        const labelCell = document.createElement('td');
+        const lab = document.createElement('label');
+        lab.textContent = label;
+        labelCell.appendChild(lab);
+        const valueCell = document.createElement('td');
+        valueCell.textContent = value;
+        tr.appendChild(labelCell);
+        tr.appendChild(valueCell);
+        body.appendChild(tr);
+        rows[label] = tr;
+    });
+    document.body.innerHTML = html || pages[code];
+    let enabled = true;
+    const sent = [];
+    const deps = {
+        isTopWindow: () => true,
+        isKurserCoursePage: () => true,
+        isFeatureFlagEnabled: () => enabled,
+        getKurserCourseCode: () => code,
+        featureStudyplanExamScheduleKey: 'examSchedule',
+        sendRuntimeMessage: (message, reply) => {
+            sent.push(message);
+            if (message.type === 'dtu-exam-table') reply({ ok: true, html: examHtml });
+            else if (message.type === 'dtu-course-page') reply(candidates[message.code] ? { ok: true, html: candidates[message.code] } : { ok: false, error: 'fetch_failed' });
+            else reply({ ok: false });
+        },
+        storageLocalGet: (defaults, reply) => reply(Object.assign({}, defaults, { dtuAfterDarkPlanV1: plan })),
+        storageLocalSet: () => {}
+    };
+    const { api, context } = loadModuleInternals('darkmode.kurser-exam-date.js', ['insertKurserExamDate', 'removeKurserExamDate'], {
+        document, Intl, DTUAfterDarkExamScheduleCore: core, DTUAfterDarkExamScheduleDeps: deps
+    });
+    context.DTUAfterDarkDom.copenhagenDateIso = () => '2026-11-11';
+    return { api, document, rows, sent, setEnabled: (value) => { enabled = value; } };
+}
+
+async function flushPlanFit() {
+    for (let i = 0; i < 8; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+test('kurser page: same slot under Schedule, same exam day under Exam date', async () => {
+    const env = loadKurserPlanFit({
+        plan: { planned: [{ code: '02451', name: 'Intro ML', season: 'E', year: 2026, month: null }], basket: [] },
+        candidates: { '02451': planFitCoursePage('Autumn E2B (Thurs 8-12)', 'E2B') }
+    });
+    env.api.insertKurserExamDate();
+    await flushPlanFit();
+    assert.match(env.rows.Schedule.children[1].textContent, /Same slot as 02451 in your plan\./);
+    const examRow = env.document.querySelector('[data-dtu-kurser-exam-date]');
+    assert.ok(examRow, 'exam date row inserted');
+    assert.match(examRow.children[1].textContent, /10 Dec 2026/);
+    assert.match(examRow.children[1].textContent, /Same day as your 02451 exam\./);
+    assert.deepEqual(env.sent.filter((m) => m.type === 'dtu-course-page').map((m) => [m.code, m.volume]), [['02451', '2026-2027']]);
+    env.setEnabled(false);
+    env.api.insertKurserExamDate();
+    assert.equal(env.document.querySelector('[data-dtu-kurser-exam-date]'), null, 'switching the feature off removes the exam row');
+    assert.doesNotMatch(env.rows.Schedule.children[1].textContent, /Same slot as/, 'and the schedule fit line');
+});
+
+test('kurser page: a basket course in the next spring counts for a spring course', async () => {
+    const env = loadKurserPlanFit({
+        code: '02105',
+        plan: { planned: [], basket: [{ code: '99998', name: 'Basket course', seasons: ['F'], scheduleSlots: ['F2B'] }] },
+        candidates: { '99998': planFitCoursePage('Spring F2B (Thurs 8-12)', 'F2B') }
+    });
+    env.api.insertKurserExamDate();
+    await flushPlanFit();
+    assert.match(env.rows.Schedule.children[1].textContent, /Same slot as 99998 in your basket\./);
+    const examRow = env.document.querySelector('[data-dtu-kurser-exam-date]');
+    assert.match(examRow.children[1].textContent, /Same day as 99998 in your basket\./);
+});
+
+test('kurser page without a saved plan reads no course pages and shows no fit lines', async () => {
+    const env = loadKurserPlanFit({ plan: null });
+    env.api.insertKurserExamDate();
+    await flushPlanFit();
+    const examRow = env.document.querySelector('[data-dtu-kurser-exam-date]');
+    assert.ok(examRow, 'exam date row still inserted');
+    assert.match(examRow.children[1].textContent, /10 Dec 2026/);
+    assert.doesNotMatch(env.rows.Schedule.children[1].textContent, /Same slot as/);
+    assert.equal(env.sent.filter((m) => m.type === 'dtu-course-page').length, 0);
 });

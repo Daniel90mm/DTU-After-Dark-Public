@@ -252,13 +252,28 @@ test('saved pages keep no handler, srcdoc or javascript: URL in any attribute', 
             names() { return list.map((a) => a.name); }
         };
     };
+    const fakeJwt = ['eyJhbGciOiJSUzI1NiJ9', 'eyJuYmYiOjE3OTcwMTQ3NDl9', 'sig'].join('.');
     const nodes = [
         node({ formaction: 'javascript:alert(1)', type: 'submit' }),
         node({ 'xlink:href': ' JaVa\tScRiPt:alert(1)' }),
         node({ action: 'javascript:void 0' }),
         node({ srcdoc: '<script>x()</script>', title: 'frame' }),
-        node({ onclick: 'x()', href: 'https://learn.inside.dtu.dk/d2l/home' })
+        node({ onclick: 'x()', href: 'https://learn.inside.dtu.dk/d2l/home' }),
+        // 242250, 2026-12-11: D2L puts a sign-in JWT on embedded question elements. The fake one is joined here
+        // so this file holds no token-shaped text (scripts/audit-public-boundary.mjs would flag it).
+        node({ token: fakeJwt, href: '/d2l/api/x/usages/1' }),
+        node({ 'data-x': 'Bear' + 'er ' + fakeJwt, 'access-token': 'abc', class: 'q' })
     ];
     api.scrub({ ownerDocument: {}, querySelectorAll: (sel) => (sel === '*' ? nodes : []) });
-    assert.deepEqual(nodes.map((n) => n.names()), [['type'], [], [], ['title'], ['href']]);
+    assert.deepEqual(nodes.map((n) => n.names()), [['type'], [], [], ['title'], ['href'], ['href'], ['class']]);
+});
+
+test('a section holding one discussion link saves only that discussion, and a kind ticked whole is not filtered', async () => {
+    const { extractFunctions } = await import('./_harness.mjs');
+    const { api } = extractFunctions('darkmode.lessons-bulk.activity.js', ['wanted']);
+    const ctx = { only: { discussions: new Set(['knowing the crew']) } };
+    assert.equal(api.wanted(ctx, 'discussions', ' Knowing the Crew '), true);
+    assert.equal(api.wanted(ctx, 'discussions', 'Hands-On 1'), false);
+    assert.equal(api.wanted(ctx, 'assignments', 'Hands-On 1'), true, 'no filter for a kind that is not in only');
+    assert.equal(api.wanted({ only: null }, 'discussions', 'anything'), true);
 });

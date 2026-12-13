@@ -204,9 +204,11 @@ const MOVED_STYLE_SNAPSHOT = {
     DARK_BG: [7, 'df78330bb3c5a96c6efbecdadc8874beb97a05b1697d1d34171c1be8898f914c'],
     DARK_TEXT: [7, '065230c87e27d62bc4a9705a2bc1dad5319fc9ad1b9a0f4d6efc449549392991'],
     DARK_BORDER: [7, 'a26e56380d6ef77775d9dbc4fdaf48744d01a4e8eafa8a04a3b05099b880a484'],
-    shadowDOMStyles: [6347, '2fd6f6d5477c0dde9a690fe370bc8b71cbbcf6762c52e5375aaecd82d88617e5'],
-    buttonIconShadowStyles: [9908, '2910a59226b5e6f431d8328473ee6f2d0d9873b498785ce878b61ee53fc68ef6'],
-    iframeStyles: [5727, '46a632c7ea6efab7d60555e26bfe752b2e5001748121eed390875054db0e5193'],
+    // Added 2026-12-06 (print in light); iframeStyles starts with it.
+    PRINT_LIGHT_CSS: [495, 'faca0bd82238cb331685c12960fe3cc956af6908d0c64e77327ab2944d4ba8e6'],
+    shadowDOMStyles: [7760, 'b08bf541acf1cdf50d940d2bf622db154029785813313f715c5d00b0cffb77f0'],
+    buttonIconShadowStyles: [11321, '472be8655050741e69977ddda5f3e097f80485bfc0bb67c08b23c393ba0144de'],
+    iframeStyles: [6222, 'a3a28b1e7cc3b30edee91e1f632f6e49983d00de976378ef7a548f0ebc688bdb'],
     iconShadowStyles: [160, '03bc1764d433e05eeec228bf617d7a4c8e4accc2169ff4975a2cbae511f59222'],
     enrollmentCardShadowStyles: [1016, 'e826a75df7fc0e31f6c9e464561420553d2089f5467e0ae572617b7e087b18ac'],
     myCoursesEnrollmentCardShadowStyles: [2234, 'e14703e340ec16bebaba2c4ec043adac56e1b6c313f77dd4a0ac73b95d7a3aac'],
@@ -219,7 +221,10 @@ const MOVED_STYLE_SNAPSHOT = {
     buttonSubtleStyles: [1786, 'f492b81159d72663461c18d81d94139c2ccc58116ef982dfb00f573fb1b326e7'],
     listItemNavStyles: [5599, '084bf111ed63790b55cfa3b67008ef45325a7b0035ce58594a9c7dc04791803e'],
     w2dListStyles: [1363, 'b3795293fe945a7be61ea43c613304ffcce2585cbec5ffec8e2e359809bfd146'],
-    htmlBlockStyles: [3595, 'f3e3edf8095580b5da8ae4099d7182bb35814eaad1f1bd514643350b93d7a980']
+    htmlBlockStyles: [3595, 'f3e3edf8095580b5da8ae4099d7182bb35814eaad1f1bd514643350b93d7a980'],
+    atomicSearchModalStyles: [8099, '2155f704c7d83d5c298e845ef285a6964ee3fe020f47ca5b3a3ca331e4db22be'],
+    atomicSearchWidgetStyles: [7984, '041e295888d071dbbdd0aaec4df435ecb7e3e8dd0885fe2c78ae298dd1fd6930'],
+    ltiLaunchStyles: [427, '2e77450e7f8377ead45a34cf387ba8171162f44bb68784a03c915fee4e6ea2d6']
 };
 
 test('the moved dark engine styles keep their pre-split bytes', () => {

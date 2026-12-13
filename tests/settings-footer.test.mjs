@@ -10,7 +10,8 @@ function fixture() {
     const document = { activeElement: null, addEventListener(k, fn) { if (k === 'keydown') keyHandlers.add(fn); }, removeEventListener(k, fn) { keyHandlers.delete(fn); } };
     function element(tag) {
         return {
-            tag, children: [], attrs: {}, listeners: {}, parentNode: null,
+            tag, children: [], attrs: {}, listeners: {}, parentNode: null, tabIndex: tag === 'button' || tag === 'input' ? 0 : -1,
+            closest() { return null; },
             style: { overflow: '', setProperty() {} },
             setAttribute(k, v) { this.attrs[k] = String(v); },
             getAttribute(k) { return this.attrs[k] ?? null; },
@@ -42,6 +43,7 @@ function fixture() {
         'darkmode.settings.js'
     ], ['showPausedUrlRulesModal', 'removePausedUrlRulesModal', 'getAfterDarkDebugIdeasMailtoHref', 'createAfterDarkDisclaimerFooter'], {
         document, window: mockWindow, requestAnimationFrame: fn => fn(), setTimeout: fn => fn(),
+        DTUAfterDarkDom: loadModuleInternals('darkmode.dom.js', [], { document }).context.DTUAfterDarkDom,
         DTUAfterDarkSettingsDeps: {
             isTopWindow: () => true,
             isDarkModeEnabled: () => true,
@@ -98,18 +100,40 @@ test('feedback prepares an email with the page path, version, browser, theme and
     assert.equal(url.protocol, 'mailto:'); assert.equal(url.pathname, 'daniel-yttesen@hotmail.com');
     assert.equal(url.searchParams.get('subject'), 'DTU After Dark - Debug/Ideas');
     const body = url.searchParams.get('body');
-    assert.match(body, /^Hi Daniel,\n\nIdea or issue:\n\n\n/);
+    assert.match(body, /^Hi Daniel,\n\nIdea or issue:\n\n\n\nTechnical details \(delete anything you do not want to share\):\n/);
     assert.match(body, /\nPage: https:\/\/learn\.inside\.dtu\.dk\/d2l\/home\n/);
     assert.match(body, /\nExtension: DTU After Dark[^\n]*\n/);
     assert.match(body, /\nTheme: dark \(follows device\), accent dtu_red\n/);
-    assert.match(body, /\nFeatures off: courseMap, bus\n$/);
+    assert.match(body, /\nFeatures off: courseMap, bus\n/);
+    assert.match(body, /\nSystem: [^\n]+\n/);
+    assert.match(body, /\nRecent problems: none\n$/);
 });
 
-test('feedback never puts the query string or hash of the page in the draft', () => {
+test('feedback names the page without its course, unit or topic ids', () => {
+    const f = fixture();
+    f.mockWindow.location.pathname = '/d2l/le/lessons/326408/units/1250709';
+    const body = new URL(f.api.getAfterDarkDebugIdeasMailtoHref()).searchParams.get('body');
+    assert.match(body, /\nPage: https:\/\/learn\.inside\.dtu\.dk\/d2l\/le\/lessons\/N\/units\/N\n/);
+    assert.doesNotMatch(body, /326408|1250709/);
+});
+
+test('feedback lists the last 3 recent problems and drops the oldest when the link grows too long', () => {
+    const f = fixture();
+    const p = (n, len = 20, ch = 'x') => ({ day: '2026-11-2' + n, text: 'Problem ' + n + ' ' + ch.repeat(len) });
+    const body3 = new URL(f.api.getAfterDarkDebugIdeasMailtoHref([p(1), p(2), p(3), p(4)])).searchParams.get('body');
+    assert.match(body3, /\nRecent problems:\n- 2026-11-22 Problem 2 x+\n- 2026-11-23 Problem 3 x+\n- 2026-11-24 Problem 4 x+\n$/);
+    const long = f.api.getAfterDarkDebugIdeasMailtoHref([p(1, 300, '%'), p(2, 300, '%'), p(3, 300, '%')]); // each % takes 3 characters in the link
+    assert.ok(long.length <= 1900, 'link fits: ' + long.length);
+    assert.doesNotMatch(new URL(long).searchParams.get('body'), /Problem 1 /);
+    assert.match(new URL(long).searchParams.get('body'), /Problem 3 /);
+});
+
+test('feedback never puts the query string or hash of the page in the draft', async () => {
     const f = fixture(); const footer = f.api.createAfterDarkDisclaimerFooter();
     const button = footer.querySelectorAll('button').find(e => e.getAttribute('aria-label') === 'Send feedback or bug report by email');
     assert.equal(button.type, 'button');
     button.listeners.click({ preventDefault() {}, stopPropagation() {} });
+    await new Promise((r) => setImmediate(r));
     const draft = new URL(f.mockWindow.location.href);
     assert.equal(draft.protocol, 'mailto:');
     assert.doesNotMatch(draft.searchParams.get('body'), /private=value/);

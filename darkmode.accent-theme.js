@@ -645,6 +645,7 @@
                 + 'img[src*="dtulogo_colour.png"], '
                 + 'img.header__logo, '
                 + 'img[src*="DTULogo_Corp_Red_RGB.png"], '
+                + 'img[src$="/Content/images/DTU_logo.gif"], '
                 // Once replaced, the src no longer matches the rules above;
                 // keep updating it when the accent or mode changes.
                 + 'img[data-dark-mode-replaced]'
@@ -652,12 +653,17 @@
             logoImages.forEach(img => {
                 // Re-apply if the host page swaps the src back after load.
                 if (!img.dataset.darkModeReplaced || img.src !== newSrc) {
+                    var oldSrc = img.getAttribute('src') || '';
                     img.src = newSrc;
                     img.dataset.darkModeReplaced = 'true';
-                    // Resize the sites.dtu.dk DTU logo
-                    if (img.classList.contains('websitelogoright__link-image') || img.getAttribute('src')?.includes('dtulogo2_colour') || img.classList.contains('logo-img')) {
+                    // Resize the sites.dtu.dk and eksamensplan DTU logos (the new image is far larger)
+                    if (img.classList.contains('websitelogoright__link-image') || oldSrc.includes('dtulogo2_colour') || /\/Content\/images\/DTU_logo\.gif$/.test(oldSrc) || img.classList.contains('logo-img')) {
                         img.style.setProperty('max-height', '60px', 'important');
                         img.style.setProperty('width', 'auto', 'important');
+                    }
+                    // eksamensplan's logo GIF had its own white margin; keep it off the user name beside it.
+                    if (/\/Content\/images\/DTU_logo\.gif$/.test(oldSrc)) {
+                        img.style.setProperty('margin', '18px 0 0 16px', 'important');
                     }
                 }
             });

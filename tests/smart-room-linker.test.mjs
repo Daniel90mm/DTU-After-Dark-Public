@@ -114,6 +114,38 @@ test('text inside another control is left alone', () => {
     assert.equal(a.isSmartRoomLinkerSkippableElement(el('SPAN', 'label')), true);
     assert.equal(a.isSmartRoomLinkerSkippableElement(el('SPAN', '[onclick]')), true);
     assert.equal(a.isSmartRoomLinkerSkippableElement({ ...el('P', null), isContentEditable: true }), true);
+    // Text inside a link (a D2L course card's hidden link label): a link in a link.
+    assert.equal(a.isSmartRoomLinkerSkippableElement(el('SPAN', 'a, label')), true);
+});
+
+test('links in a D2L course card are lifted above the card link', () => {
+    const { api: a } = loadModuleInternals('darkmode.smart-room-linker.js', ['isInsideD2lCard', 'raiseAboveCardLink'], {
+        location: makeLocation('https://learn.inside.dtu.dk/d2l/home')
+    });
+    const card = { nodeType: 1, tagName: 'D2L-CARD', parentNode: null };
+    const shadow = { nodeType: 11, parentNode: null, host: card };
+    const div = { nodeType: 1, tagName: 'DIV', parentNode: shadow };
+    assert.equal(a.isInsideD2lCard(div), true);
+    assert.equal(a.isInsideD2lCard({ nodeType: 1, tagName: 'DIV', parentNode: null }), false);
+    const set = {};
+    const link = { style: { setProperty: (k, v) => { set[k] = v; } } };
+    a.raiseAboveCardLink({ querySelectorAll: () => [link] });
+    assert.deepEqual(set, { position: 'relative', 'z-index': '2' });
+});
+
+test('CAS registry numbers are not rooms, a real room beside one still is', () => {
+    assert.deepEqual(rooms('Carbon dioxide 124-38-9'), []);
+    assert.deepEqual(rooms('CAS 7732-18-5 and 10024-97-2'), []);
+    assert.deepEqual(rooms('Carbon dioxide 124-38-9, lecture in 306-127.'), ['306/127']);
+});
+
+test('pdf.js text layers are left alone', () => {
+    const { api: a } = loadModuleInternals('darkmode.smart-room-linker.js', ['isSmartRoomLinkerSkippableElement'], {
+        location: makeLocation('https://learn.inside.dtu.dk/d2l/home')
+    });
+    const el = (closestHit) => ({ nodeType: 1, tagName: 'SPAN', isContentEditable: false, closest: (sel) => (closestHit && sel.includes(closestHit) ? {} : null) });
+    assert.equal(a.isSmartRoomLinkerSkippableElement(el('.textLayer')), true);
+    assert.equal(a.isSmartRoomLinkerSkippableElement(el(null)), false);
 });
 
 test('ISBN references stay intact for Textbook Links and are never room links', () => {

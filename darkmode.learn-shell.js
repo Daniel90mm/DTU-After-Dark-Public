@@ -116,7 +116,11 @@
             (document.head || document.documentElement).appendChild(pulseStyle);
         }
 
-        var mojanglesImgSrc = getExtensionUrl(isDarkModeEnabled() ? 'images/mojangles_text.png' : 'images/mojangles_text_darkmode_off.png');
+        // A light high contrast theme (Windows) paints the page white even in dark
+        // mode, where the yellow text is faint: use the light-page image there.
+        var lightForcedColors = false;
+        try { lightForcedColors = window.matchMedia('(forced-colors: active) and (prefers-color-scheme: light)').matches; } catch (eM) { lightForcedColors = false; }
+        var mojanglesImgSrc = getExtensionUrl(isDarkModeEnabled() && !lightForcedColors ? 'images/mojangles_text.png' : 'images/mojangles_text_darkmode_off.png');
         var isRootHomePage = /^\/d2l\/home\/?$/.test(window.location.pathname);
         var homePulseMs = 1800;
         var reduceMotion = false;
@@ -690,138 +694,13 @@
         targetList.appendChild(li);
     }
 
-    function showOnboardingHint() {
-        if (!isTopWindow()) return;
-        if (!isDTULearnHomepage()) return;
-        if (document.querySelector('#dtu-dark-hint')) return;
-
-        var HINT_SEEN_KEY = 'dtuDarkModeOnboardingHintSeenV2';
-        if (localStorage.getItem(HINT_SEEN_KEY) === '1') return;
-
-        var targetBtn = document.querySelector('.dtu-settings-nav-item button');
-        if (!targetBtn) return;
-
-        var targetRect = targetBtn.getBoundingClientRect();
-        if (targetRect.width === 0 || targetRect.height === 0) return;
-
-        var bubbleWidth = 260;
-        var targetCenterX = targetRect.left + targetRect.width / 2;
-        var bubbleLeft = targetCenterX - bubbleWidth / 2;
-        if (bubbleLeft < 8) bubbleLeft = 8;
-        if (bubbleLeft + bubbleWidth > window.innerWidth - 8) bubbleLeft = window.innerWidth - bubbleWidth - 8;
-        var arrowLeft = targetCenterX - bubbleLeft;
-
-        var bubble = document.createElement('div');
-        bubble.id = 'dtu-dark-hint';
-        var outer = document.createElement('div');
-        outer.id = 'dtu-dark-hint-inner';
-        Object.assign(outer.style, {
-            position: 'fixed',
-            top: (targetRect.bottom + 12) + 'px',
-            left: bubbleLeft + 'px',
-            zIndex: '999999',
-            pointerEvents: 'auto'
-        });
-
-        var card = document.createElement('div');
-        Object.assign(card.style, {
-            position: 'relative',
-            background: 'linear-gradient(135deg, var(--dtu-ad-accent), var(--dtu-ad-accent-deep))',
-            color: '#fff',
-            padding: '12px 16px',
-            borderRadius: '10px',
-            fontFamily: "'Segoe UI', sans-serif",
-            fontSize: '13px',
-            lineHeight: '1.4',
-            width: bubbleWidth + 'px',
-            boxSizing: 'border-box',
-            boxShadow: '0 4px 20px rgba(0,0,0,0.5)',
-            cursor: 'pointer',
-            animation: 'dtuHintBounce 2s ease-in-out infinite'
-        });
-
-        var arrow = document.createElement('div');
-        Object.assign(arrow.style, {
-            position: 'absolute',
-            top: '-8px',
-            left: (arrowLeft - 8) + 'px',
-            width: '0',
-            height: '0',
-            borderLeft: '8px solid transparent',
-            borderRight: '8px solid transparent',
-            borderBottom: '8px solid var(--dtu-ad-accent)'
-        });
-
-        var title = document.createElement('span');
-        Object.assign(title.style, { fontWeight: 'bold', fontSize: '14px' });
-        title.textContent = 'DTU After Dark';
-
-        var desc = document.createElement('span');
-        desc.style.opacity = '0.9';
-        desc.textContent = 'Open Settings here to access feature toggles and customize DTU After Dark.';
-
-        var visitNote = document.createElement('div');
-        Object.assign(visitNote.style, { marginTop: '6px', fontSize: '11px', opacity: '0.7', textAlign: 'right' });
-        visitNote.textContent = 'click to dismiss';
-
-        card.appendChild(arrow);
-        card.appendChild(title);
-        card.appendChild(document.createElement('br'));
-        card.appendChild(desc);
-        card.appendChild(visitNote);
-        outer.appendChild(card);
-        bubble.appendChild(outer);
-
-        if (!document.querySelector('#dtu-hint-bounce-style')) {
-            var style = document.createElement('style');
-            style.id = 'dtu-hint-bounce-style';
-            style.textContent = '@keyframes dtuHintBounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(6px); } }';
-            document.head.appendChild(style);
-        }
-        document.body.appendChild(bubble);
-
-        function dismissBubble(markSeen) {
-            if (markSeen) {
-                try { localStorage.setItem(HINT_SEEN_KEY, '1'); } catch (eSeen) { }
-            }
-            bubble.style.transition = 'opacity 0.3s';
-            bubble.style.opacity = '0';
-            setTimeout(function () { bubble.remove(); }, 300);
-        }
-        bubble.addEventListener('click', function () {
-            dismissBubble(true);
-        });
-
-        setTimeout(function () {
-            if (document.querySelector('#dtu-dark-hint')) dismissBubble(true);
-        }, 15000);
-    }
-
-    function scheduleOnboardingHint() {
-        if (!isTopWindow()) return;
-        if (!isDTULearnHomepage()) return;
-        var attempts = 0;
-        function tryShow() {
-            attempts++;
-            showOnboardingHint();
-            if (document.querySelector('#dtu-dark-hint')) return;
-            try {
-                if (localStorage.getItem('dtuDarkModeOnboardingHintSeenV2') === '1') return;
-            } catch (e0) { }
-            if (attempts >= 8) return;
-            setTimeout(tryShow, attempts < 3 ? 600 : 1200);
-        }
-        setTimeout(tryShow, 1200);
-    }
-
     try {
         globalThis.DTUAfterDarkLearnShellUi = {
             insertMojanglesText: insertMojanglesText,
             insertSettingsAdminEntry: insertSettingsAdminEntry,
             insertDarkModeToggle: insertDarkModeToggle,
             setupContextCaptureHotkey: setupContextCaptureHotkey,
-            insertContextCaptureHelper: insertContextCaptureHelper,
-            scheduleOnboardingHint: scheduleOnboardingHint
+            insertContextCaptureHelper: insertContextCaptureHelper
         };
     } catch (e1) {
     }

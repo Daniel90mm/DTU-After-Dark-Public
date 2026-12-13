@@ -22,6 +22,7 @@
     var _lessonsLegacyModuleStructureCache = _lessonsBulkState.legacyModuleStructureCache;
 
     var downloadSingleBundledZipFromUrls = globalThis.DTUAfterDarkLessonsBulkZip.downloadSingleBundledZipFromUrls;
+    var buildZipFolderPath = globalThis.DTUAfterDarkLessonsBulkZip.buildZipFolderPath;
     var getFilenameFromUrl = globalThis.DTUAfterDarkLessonsBulkZip.getFilenameFromUrl;
 
     var _lessonsBulkTree = globalThis.DTUAfterDarkLessonsBulkTree;
@@ -53,6 +54,8 @@
     var collectTopicIdsFromJsonValue = _lessonsBulkFetch.collectTopicIdsFromJsonValue;
     var collectModuleIdsFromJsonValue = _lessonsBulkFetch.collectModuleIdsFromJsonValue;
     var loadLessonsTocIndex = _lessonsBulkFetch.loadLessonsTocIndex;
+    var getLessonsTocFolders = _lessonsBulkFetch.getLessonsTocFolders;
+    var getLessonsTocTopicUrlsUnderUnit = _lessonsBulkFetch.getLessonsTocTopicUrlsUnderUnit;
     var fetchLessonsUnitDownloadResult = _lessonsBulkFetch.fetchLessonsUnitDownloadResult;
     var parseLessonsTopicIds = _lessonsBulkFetch.parseLessonsTopicIds;
     var getTopicLabelHintFromTopicUrl = _lessonsBulkFetch.getTopicLabelHintFromTopicUrl;
@@ -61,11 +64,16 @@
     var lessonsBulkDelay = _lessonsBulkFetch.lessonsBulkDelay;
     var _lessonsBulkActivity = globalThis.DTUAfterDarkLessonsBulkActivity;
     if (!_lessonsBulkActivity) throw new Error('darkmode.lessons-bulk.js requires darkmode.lessons-bulk.activity.js');
+    var _lessonsBulkHistory = globalThis.DTUAfterDarkLessonsBulkHistory;
+    if (!_lessonsBulkHistory) throw new Error('darkmode.lessons-bulk.js requires darkmode.lessons-bulk.history.js');
+    var getLessonsTocFileModified = _lessonsBulkFetch.getLessonsTocFileModified;
     var _lessonsBulkVideo = globalThis.DTUAfterDarkLessonsBulkVideo;
     if (!_lessonsBulkVideo) throw new Error('darkmode.lessons-bulk.js requires darkmode.lessons-bulk.video.js');
-    var parseLessonsUnitIds = _lessonsBulkFetch.parseLessonsUnitIds;
     // Section key to its video summary ({count, bytes, unknown}) for the course on screen.
     var _lessonsVideoSummaries = new Map();
+    // Topics per section from the course TOC (ou|key), counting topics in nested sub-units;
+    // section.unitCount counts a sub-unit as one entry.
+    var _lessonsTopicCounts = new Map();
 
     const LESSONS_BULK_ROOT_ID = 'dtu-lessons-bulk-download-root';
     const LESSONS_BULK_STYLE_ID = 'dtu-lessons-bulk-download-style';
@@ -145,6 +153,12 @@
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-toggle svg,#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-toggle svg path{flex:0 0 auto;width:16px;height:16px;fill:none !important;stroke:currentColor !important;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;}'
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-toggle .dtu-lbd-icon{color:var(--dtu-ad-accent-text, var(--dtu-ad-accent));}'
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-toggle-label{flex:1 1 auto;min-width:0;}'
+            // Until the panel is first opened: a New label and one line saying what it saves.
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-new-label,#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-new-line{display:none;}'
+            + '#' + LESSONS_BULK_ROOT_ID + '.dtu-lbd-new .dtu-lbd-toggle{border-color:var(--dtu-ad-accent) !important;}'
+            + '#' + LESSONS_BULK_ROOT_ID + '.dtu-lbd-new .dtu-lbd-new-label{display:inline-block;margin-left:8px;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:700;'
+            + 'background:var(--dtu-ad-accent-deep, #990000);color:var(--dtu-ad-accent-deep-on, #ffffff);}'
+            + '#' + LESSONS_BULK_ROOT_ID + '.dtu-lbd-new .dtu-lbd-new-line{display:block;margin-top:2px;font-size:12px;font-weight:400;color:' + mutedColor + ';}'
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-chevron{color:' + mutedColor + ';transition:transform .15s cubic-bezier(0.2,0,0,1);}'
             + '#' + LESSONS_BULK_ROOT_ID + '.dtu-open .dtu-lbd-chevron{transform:rotate(180deg);}'
             + '@media (prefers-reduced-motion: reduce){#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-chevron,#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-toggle{transition:none;}}'
@@ -165,6 +179,13 @@
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-list{max-height:220px;overflow:auto;padding-right:4px;scrollbar-gutter:stable;contain:content;}'
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-row{display:flex;align-items:flex-start;gap:8px;padding:4px 3px;border-radius:6px;min-width:0;}'
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-row:hover{background:rgba(var(--dtu-ad-accent-rgb),0.08);}'
+            // Sections read as a tree without an edge stripe: top level in bold with room above, children indented
+            // 16 px a level in regular weight, and a section covered by a ticked parent greyed.
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-row[data-depth="0"] .dtu-lbd-name{font-weight:700;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-row[data-depth="0"]:not(:first-child){margin-top:6px;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-row:not([data-depth="0"]) .dtu-lbd-name{font-weight:400;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-covered{opacity:0.55;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-covered,#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-covered *{cursor:default;}'
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-row input{margin-top:1px;accent-color:var(--dtu-ad-accent);cursor:pointer;}'
             // The lessons app ships `#app #root-wrapper :focus{outline:none}`; the
             // #app #root-wrapper prefix out-ranks it where the control lives there.
@@ -183,14 +204,23 @@
             + 'font-size:11px;line-height:1;padding:5px 8px;border-radius:8px;cursor:pointer;'
             + 'border:1px solid ' + panelBorder + ';background:' + btnBg + ';color:' + textColor + ';'
             + '}'
-            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-mini:hover{border-color:var(--dtu-ad-accent);color:var(--dtu-ad-accent-text, var(--dtu-ad-accent));}'
-            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-run{background:var(--dtu-ad-accent-deep);border-color:var(--dtu-ad-accent-deep);color:var(--dtu-ad-accent-deep-on, #ffffff);font-weight:700;}'
-            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-run:hover{background:var(--dtu-ad-accent-deep-hover);border-color:var(--dtu-ad-accent-deep-hover);}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-mini:hover{border-color:var(--dtu-ad-accent) !important;color:var(--dtu-ad-accent-text, var(--dtu-ad-accent)) !important;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-run{background:var(--dtu-ad-accent-deep) !important;border-color:var(--dtu-ad-accent-deep) !important;color:var(--dtu-ad-accent-deep-on, #ffffff) !important;font-weight:700;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-run:hover{background:var(--dtu-ad-accent-deep-hover) !important;border-color:var(--dtu-ad-accent-deep-hover) !important;}'
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-run:disabled,'
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-mini:disabled{opacity:0.55;cursor:not-allowed;}'
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-cancel{display:none;}'
+            // Last saved line with a two-part New only / Everything switch, one row above the buttons.
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-since{display:flex;align-items:center;gap:8px;margin-top:9px;font-size:11px;line-height:1.2;color:' + mutedColor + ';}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-since[hidden]{display:none;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-since-text{flex:1 1 auto;min-width:0;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-segs{display:inline-flex;flex:0 0 auto;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-segs .dtu-lbd-seg{border-radius:0;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-segs .dtu-lbd-seg:first-child{border-radius:8px 0 0 8px;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-segs .dtu-lbd-seg:last-child{border-radius:0 8px 8px 0;margin-left:-1px;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-seg[aria-pressed="true"]{border-color:var(--dtu-ad-accent) !important;color:var(--dtu-ad-accent-text, var(--dtu-ad-accent)) !important;font-weight:700;z-index:1;}'
             + '#' + LESSONS_BULK_ROOT_ID + '.dtu-lbd-running .dtu-lbd-cancel{display:inline-block;}'
-            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-status{display:block;width:100%;max-width:100%;margin-top:8px;min-height:14px;font-size:11px;line-height:1.3;color:' + mutedColor + ';white-space:normal !important;overflow-wrap:anywhere !important;word-break:break-word !important;}'
+            + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-status{display:block;width:100%;max-width:100%;margin-top:8px;min-height:14px;font-size:11px;line-height:1.3;color:' + mutedColor + ';white-space:pre-line !important;overflow-wrap:anywhere !important;word-break:break-word !important;}'
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-activity{margin-top:8px;padding-top:8px;border-top:1px solid ' + panelBorder + ';}'
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-activity-head{margin:0 0 4px;font-weight:600;}'
             + '#' + LESSONS_BULK_ROOT_ID + ' .dtu-lbd-empty{font-size:11px;color:' + mutedColor + ';padding:4px 2px 6px;white-space:normal;}';
@@ -250,17 +280,37 @@
         if (!runBtn) return;
         var selectedCount = 0;
         rootEl.querySelectorAll('.dtu-lbd-list input[type="checkbox"][data-section-key], .dtu-lbd-activity input[type="checkbox"]').forEach(function (cb) {
-            if (cb.checked) selectedCount++;
+            if (cb.checked && !cb.hasAttribute('data-covered')) selectedCount++;
         });
-        runBtn.textContent = selectedCount > 0
-            ? ('Download selected (' + selectedCount + ')')
-            : 'Download selected';
+        var newOnly = rootEl.hasAttribute('data-lbd-has-history') && rootEl.getAttribute('data-lbd-mode') !== 'all';
+        runBtn.textContent = newOnly ? 'Download new'
+            : selectedCount > 0 ? ('Download selected (' + selectedCount + ')') : 'Download selected';
+        rootEl.querySelectorAll('.dtu-lbd-seg').forEach(function (b) {
+            b.setAttribute('aria-pressed', String((b.getAttribute('data-mode') === 'new') === newOnly));
+        });
+    }
+
+    // The "Last saved" line and the New only / Everything switch, shown once this course was downloaded before.
+    function syncLessonsBulkSince(rootEl) {
+        var row = rootEl && rootEl.querySelector('.dtu-lbd-since');
+        if (!row) return;
+        var doc = _lessonsBulkUiState.activeDoc || getLessonsWorkingDocument(document);
+        _lessonsBulkHistory.read(getCurrentLessonsOrgUnitId(doc)).then(function (record) {
+            row.hidden = !record;
+            if (record) {
+                rootEl.setAttribute('data-lbd-has-history', '');
+                row.querySelector('.dtu-lbd-since-text').textContent = 'Last saved ' + _lessonsBulkHistory.sinceLabel(record);
+            } else {
+                rootEl.removeAttribute('data-lbd-has-history');
+            }
+            updateLessonsBulkRunButton(rootEl);
+        });
     }
 
     function setLessonsBulkControlsDisabled(rootEl, disabled) {
         if (!rootEl) return;
         rootEl.querySelectorAll('.dtu-lbd-mini:not(.dtu-lbd-cancel), .dtu-lbd-run, .dtu-lbd-list input[type="checkbox"], .dtu-lbd-activity input[type="checkbox"]').forEach(function (el) {
-            el.disabled = !!disabled;
+            el.disabled = !!disabled || el.hasAttribute('data-covered');
         });
         rootEl.classList.toggle('dtu-lbd-running', !!disabled);
     }
@@ -272,15 +322,23 @@
         var names = Array.isArray(bundle.failedNames) ? bundle.failedNames : [];
         var skippedLarge = fail['too-large'] || 0;
         var text = bundle.parts > 1
-            ? 'Started ' + bundle.parts + ' ZIP downloads (' + bundle.fileCount + ' files, split into parts of up to 2 GB).'
+            ? 'Started ' + bundle.parts + ' ZIP downloads (' + bundle.fileCount + ' files, split into parts of up to '
+                + ((bundle.partMaxBytes || 2e9) >= 1e9 ? Math.round((bundle.partMaxBytes || 2e9) / 1e9) + ' GB' : Math.round(bundle.partMaxBytes / 1e6) + ' MB') + ').'
             : 'Started 1 bundled ZIP download (' + bundle.fileCount + ' file' + (bundle.fileCount === 1 ? '' : 's') + ').';
-        if (skippedLarge) text += ' Skipped ' + skippedLarge + ' file' + (skippedLarge === 1 ? '' : 's') + ' over 4 GB.';
+        if (skippedLarge) text += '\nSkipped ' + skippedLarge + ' file' + (skippedLarge === 1 ? '' : 's') + ' over 4 GB.';
         if (names.length) {
             var shown = names.slice(0, 5).join(', ');
             if (names.length > 5) shown += ' and ' + (names.length - 5) + ' more';
-            text += ' ' + names.length + ' file' + (names.length === 1 ? '' : 's') + ' could not be downloaded: ' + shown + '.';
+            text += '\n' + names.length + ' file' + (names.length === 1 ? '' : 's') + ' could not be downloaded: ' + shown + '.';
         }
         return text;
+    }
+
+    // Chromium lets a page start one download by itself, then asks "Download multiple files?" (and again after
+    // every 50: kMaxDownloadsAtOnce in Chromium's download_request_limiter). Block there and nothing more is saved.
+    function describeMultipleDownloadsNote(downloadCount) {
+        if (downloadCount < 2 || /Firefox\//.test(String(globalThis.navigator && globalThis.navigator.userAgent || ''))) return '';
+        return 'If your browser asks to download multiple files, click Allow, or the rest is not saved.';
     }
 
     async function runLessonsBulkDownload(rootEl) {
@@ -318,7 +376,7 @@
 
             var selectedKeys = [];
             rootEl.querySelectorAll('.dtu-lbd-list input[type="checkbox"][data-section-key]').forEach(function (cb) {
-                if (cb.checked) selectedKeys.push(cb.getAttribute('data-section-key'));
+                if (cb.checked && !cb.hasAttribute('data-covered')) selectedKeys.push(cb.getAttribute('data-section-key'));
             });
 
             var activityKinds = [];
@@ -382,10 +440,14 @@
             }
 
             var unitUrlSet = new Set();
+            var sectionLabelByUnitUrl = new Map();
             selectedKeys.forEach(function (key) {
                 var section = byKey[key];
                 if (!section || !Array.isArray(section.unitUrls)) return;
-                sanitizeLessonsSectionUnitUrls(section.unitUrls).forEach(function (u) { unitUrlSet.add(u); });
+                sanitizeLessonsSectionUnitUrls(section.unitUrls).forEach(function (u) {
+                    unitUrlSet.add(u);
+                    if (!sectionLabelByUnitUrl.has(u)) sectionLabelByUnitUrl.set(u, section.label || '');
+                });
             });
 
             var unitUrls = Array.from(unitUrlSet);
@@ -416,9 +478,17 @@
                 var firstIds = parseLessonsTopicIds(unitUrls[0]);
                 if (firstIds) tocOrgUnitId = firstIds.orgUnitId;
             }
-            await loadLessonsTocIndex(tocOrgUnitId);
+            var tocIndex = await loadLessonsTocIndex(tocOrgUnitId);
             throwIfLessonsBulkAborted();
             setLessonsBulkStatus(rootEl, 'Scanning lesson pages for downloadable files...', 'work');
+            // Each file goes in the ZIP under its course contents folders; without the contents
+            // (legacy courses) under the selected section's name. The first page that lists a file wins.
+            var folderByUrl = new Map();
+            function rememberFileFolder(fileUrl, pageUrl) {
+                if (folderByUrl.has(fileUrl)) return;
+                var titles = getLessonsTocFolders(tocIndex, pageUrl, fileUrl) || [sectionLabelByUnitUrl.get(pageUrl) || ''];
+                folderByUrl.set(fileUrl, buildZipFolderPath(titles));
+            }
 
             var downloadUrlSet = new Set();
             var nativeFallbackTopics = [];
@@ -446,11 +516,14 @@
             var videoTopicIds = new Set();
             for (var i = 0; i < unitUrls.length; i++) {
                 var result = scanResults[i] || { links: [] };
-                (result.links || []).forEach(function (url) { downloadUrlSet.add(url); });
+                (result.links || []).forEach(function (url) {
+                    downloadUrlSet.add(url);
+                    rememberFileFolder(url, unitUrls[i]);
+                });
                 (result.videos || []).forEach(function (v) {
                     if (videoTopicIds.has(v.topicId)) return;
                     videoTopicIds.add(v.topicId);
-                    videoItems.push({ orgUnitId: v.orgUnitId, topicId: v.topicId, name: v.title || ('video-' + v.topicId) });
+                    videoItems.push({ orgUnitId: v.orgUnitId, topicId: v.topicId, scormUrl: v.scormUrl, name: v.title || ('video-' + v.topicId) });
                 });
                 if (/\/topics\//i.test(unitUrls[i]) && result && result.links && result.links.length) {
                     var topicHint = getTopicLabelHintFromTopicUrl(unitUrls[i]);
@@ -489,6 +562,7 @@
                     (recovered || []).forEach(function (u) {
                         if (isStrictFileDownloadUrl(u)) {
                             bundledUrlSet.add(u);
+                            rememberFileFolder(u, nativeFallbackTopics[rf]);
                             rememberLessonsBulkUrlNameHint(u, topicHintRf);
                         }
                     });
@@ -502,17 +576,58 @@
                 nativeTopics: nativeFallbackTopics.length,
                 bundledResolved: bundledUrls.length
             });
-            var activity = { entries: [], notes: [], failed: [] };
-            if (activityKinds.length) {
-                setLessonsBulkStatus(rootEl, 'Saving course activity...', 'work');
-                activity = await _lessonsBulkActivity.collectCourseActivity(tocOrgUnitId, activityKinds, function (text) {
-                    setLessonsBulkStatus(rootEl, text, 'work');
+            // A selected section that holds discussion, assignment or quiz links saves those too (Daniel, 2026-12-05:
+            // "Communication" held one discussion and gave "no downloadable files"). Kinds ticked under Also save stay whole.
+            var activityOnly = {};
+            var activityRun = activityKinds.slice();
+            if (tocIndex) {
+                selectedKeys.forEach(function (key) {
+                    if (!byKey[key]) return;
+                    lessonsSectionTopicItems(byKey[key], tocIndex).forEach(function (it) {
+                        var m = /[?&]type=(discuss|dropbox|quiz)\b/i.exec(String(it.entry.url || ''));
+                        var kind = m && { discuss: 'discussions', dropbox: 'assignments', quiz: 'quizzes' }[m[1].toLowerCase()];
+                        if (!kind || activityKinds.indexOf(kind) !== -1) return;
+                        if (!activityOnly[kind]) activityOnly[kind] = new Set();
+                        activityOnly[kind].add(String(it.entry.title || '').trim().toLowerCase());
+                    });
                 });
+                Object.keys(activityOnly).forEach(function (kind) { activityRun.push(kind); });
+            }
+            var activity = { entries: [], notes: [], failed: [] };
+            if (activityRun.length) {
+                setLessonsBulkStatus(rootEl, 'Saving course activity...', 'work');
+                activity = await _lessonsBulkActivity.collectCourseActivity(tocOrgUnitId, activityRun, function (text) {
+                    setLessonsBulkStatus(rootEl, text, 'work');
+                }, activityOnly);
                 throwIfLessonsBulkAborted();
             }
-            var activityNote = activity.notes.join(' ');
+            // Download new (Daniel, 2026-12-11): leave out what an earlier run saved and that has not changed.
+            // Paths stay the same, so the new ZIP unzips into the folder of the last one.
+            var history = _lessonsBulkHistory;
+            var record = await history.read(tocOrgUnitId);
+            var sinceText = history.sinceLabel(record);
+            var onlyNew = !!record && rootEl.getAttribute('data-lbd-mode') !== 'all';
+            var fileKey = function (u) { return history.itemKey('f', u); };
+            var fileSig = function (u) { return getLessonsTocFileModified(tocIndex, u); };
+            var entryKey = function (e) { return history.itemKey('a', e.path); };
+            var entrySigs = new Map();
+            activity.entries.forEach(function (e) { entrySigs.set(e, history.entrySig(e)); });
+            videoItems.forEach(function (v) { v.histKey = history.itemKey('v', v.topicId || v.url); });
+            var skippedSaved = 0;
+            if (onlyNew) {
+                var tickedCount = bundledUrls.length + videoItems.length + activity.entries.length;
+                bundledUrls = bundledUrls.filter(function (u) { return history.isNew(record, fileKey(u), fileSig(u)); });
+                videoItems = videoItems.filter(function (v) { return history.isNew(record, v.histKey, ''); });
+                activity.entries = activity.entries.filter(function (e) { return history.isNew(record, entryKey(e), entrySigs.get(e)); });
+                skippedSaved = tickedCount - (bundledUrls.length + videoItems.length + activity.entries.length);
+                if (!bundledUrls.length && !videoItems.length && !activity.entries.length) {
+                    setLessonsBulkStatus(rootEl, ('Everything you ticked was saved before (last ' + sinceText + '). Missing a file? Pick Everything.\n' + activity.notes.join('\n')).trim(), 'ok');
+                    return;
+                }
+            }
+            var activityNote = activity.notes.join('\n');
             if (!bundledUrls.length && !videoItems.length && !activity.entries.length) {
-                setLessonsBulkStatus(rootEl, unitUrls.length ? describeLessonsBulkEmptyResult(scanResults) : ('Nothing to save in the selected course activity. ' + activityNote).trim(), 'error');
+                setLessonsBulkStatus(rootEl, unitUrls.length ? describeLessonsBulkEmptyResult(scanResults) : ('Nothing to save in the selected course activity.\n' + activityNote).trim(), 'error');
                 logLessonsBulkDebug('run_no_downloadable_files', {
                     selectedKeys: selectedKeys,
                     unitUrls: unitUrls,
@@ -523,7 +638,7 @@
 
             // Videos are saved as their own downloads, never in the in-memory ZIP (see the video module).
             bundledUrls.forEach(function (u) {
-                if (_lessonsBulkVideo.isVideoUrl(u)) videoItems.push({ url: u, name: getFilenameFromUrl(u) });
+                if (_lessonsBulkVideo.isVideoUrl(u)) videoItems.push({ url: u, name: getFilenameFromUrl(u), histKey: fileKey(u), histSig: fileSig(u) });
             });
             bundledUrls = bundledUrls.filter(function (u) { return !_lessonsBulkVideo.isVideoUrl(u); });
             var resultText = '';
@@ -531,7 +646,7 @@
             var savedAny = false;
             if (bundledUrls.length || activity.entries.length) {
                 setLessonsBulkStatus(rootEl, 'Building one ZIP bundle (' + (bundledUrls.length + activity.entries.length) + ' file(s))...', 'work');
-                var bundle = await downloadSingleBundledZipFromUrls(rootEl, bundledUrls, activity.entries);
+                var bundle = await downloadSingleBundledZipFromUrls(rootEl, bundledUrls, activity.entries, folderByUrl);
                 if (bundle && bundle.ok) {
                     bundle.failedNames = (bundle.failedNames || []).concat(activity.failed);
                     resultText = describeLessonsBundleResult(bundle);
@@ -541,31 +656,59 @@
                 } else {
                     var bundleFail = (bundle && bundle.failByReason) ? bundle.failByReason : {};
                     var bundleParts = Object.keys(bundleFail).map(function (k) { return k + ':' + bundleFail[k]; });
-                    resultText = 'Could not create bundled ZIP from selected topics.' + (bundleParts.length ? (' (' + bundleParts.join(', ') + ')') : '');
+                    // Every file failed, usually ones DTU Learn will not send (404) retried by New only: name them.
+                    var failedNamesAll = (bundle && bundle.failedNames) || [];
+                    resultText = failedNamesAll.length
+                        ? 'Nothing new was saved: ' + failedNamesAll.length + ' file' + (failedNamesAll.length === 1 ? '' : 's') + ' could not be downloaded: '
+                            + failedNamesAll.join(', ') + '. Open ' + (failedNamesAll.length === 1 ? 'it' : 'them') + ' on DTU Learn to check.'
+                        : 'Could not create bundled ZIP from selected topics.' + (bundleParts.length ? (' (' + bundleParts.join(', ') + ')') : '');
                     failed = true;
                     logLessonsBulkDebug('run_single_zip_fail', bundle || null);
                 }
             }
             if (videoItems.length) {
                 var videoFailed = [];
+                var videoSaved = [];
                 for (var vi = 0; vi < videoItems.length; vi++) {
                     throwIfLessonsBulkAborted();
-                    setLessonsBulkStatus(rootEl, 'Starting video download ' + (vi + 1) + ' / ' + videoItems.length + '...', 'work');
+                    setLessonsBulkStatus(rootEl, (describeMultipleDownloadsNote(2) + '\nStarting separate download ' + (vi + 1) + ' / ' + videoItems.length + '...').trim(), 'work');
                     var saved = await _lessonsBulkVideo.saveVideo(videoItems[vi]);
                     if (!saved.ok) videoFailed.push(videoItems[vi].name);
+                    else videoSaved.push(videoItems[vi]);
                     if (vi < videoItems.length - 1) await new Promise(function (resolve) { setTimeout(resolve, 1500); });
                 }
                 var started = videoItems.length - videoFailed.length;
                 if (started) savedAny = true;
-                if (started) resultText += ' Started ' + started + ' video' + (started === 1 ? '' : 's') + ' as separate downloads; your browser shows the progress.';
+                var scormStarted = videoSaved.filter(function (v) { return v.scormUrl; }).length;
+                var videosStarted = started - scormStarted;
+                if (videosStarted) resultText += '\nStarted ' + videosStarted + ' video' + (videosStarted === 1 ? '' : 's') + ' as separate downloads.';
+                if (scormStarted) resultText += '\nStarted ' + (scormStarted === 1 ? '1 interactive lesson as its own ZIP download' : scormStarted + ' interactive lessons as separate ZIP downloads') + '. To view one, unzip it and open its index.html (often in the scormcontent folder).';
                 if (videoFailed.length) {
-                    resultText += ' Could not save: ' + videoFailed.join(', ') + '.';
+                    resultText += '\nCould not save: ' + videoFailed.join(', ') + '.';
                     failed = true;
                 }
             }
+            // Remember what this run saved, for the next Download new.
+            var savedItems = {};
+            if (bundle && bundle.ok) {
+                var failedUrlSet = new Set(bundle.failedUrls || []);
+                bundledUrls.forEach(function (u) { if (!failedUrlSet.has(u)) savedItems[fileKey(u)] = fileSig(u); });
+                activity.entries.forEach(function (e) { savedItems[entryKey(e)] = entrySigs.get(e); });
+            }
+            // A video found among the files is checked against its file date next time, so it is stored with that date.
+            (videoSaved || []).forEach(function (v) { savedItems[v.histKey] = v.histSig || ''; });
+            if (Object.keys(savedItems).length) {
+                await history.save(tocOrgUnitId, savedItems, Date.now());
+                syncLessonsBulkSince(rootEl);
+            }
+            if (onlyNew && savedAny && skippedSaved) resultText += '\nLeft out ' + skippedSaved + ' item' + (skippedSaved === 1 ? '' : 's') + ' saved before (missing one? Pick Everything). Unzip it into the folder of your last download.';
             // Course files and videos carry no footer of their own, so the run's last line repeats the rule.
-            if (savedAny) resultText += ' ' + _lessonsBulkActivity.FORWARD_NOTE;
-            setLessonsBulkStatus(rootEl, (resultText.trim() + ' ' + activityNote).trim(), (failed || activityNote) ? 'error' : 'ok');
+            var downloadCount = (bundle && bundle.ok ? (bundle.parts || 1) : 0) + (videoItems.length ? started : 0);
+            var multiNote = describeMultipleDownloadsNote(downloadCount);
+            // A blank line between the facts, the Allow rule and DTU's rule, so each reads on its own.
+            if (multiNote) resultText += '\n\n' + multiNote;
+            if (savedAny) resultText += '\n\n' + _lessonsBulkActivity.FORWARD_NOTE;
+            setLessonsBulkStatus(rootEl, (resultText.trim() + '\n\n' + activityNote).trim(), (failed || activityNote) ? 'error' : 'ok');
         } catch (eRun) {
             if (!isLessonsBulkRunAborted()) throw eRun;
             setLessonsBulkStatus(rootEl, _lessonsBulkState.zipPartsSaved
@@ -609,21 +752,33 @@
         var minDepth = Math.min.apply(null, sections.map(function (s) { return s.depth || 0; }));
 
         var frag = document.createDocumentFragment();
+        var ancestors = [];
         sections.forEach(function (section) {
+            var depth = (section.depth || 0) - minDepth;
+            while (ancestors.length && ancestors[ancestors.length - 1].depth >= depth) ancestors.pop();
+            var parentKey = ancestors.length ? ancestors[ancestors.length - 1].key : '';
+            ancestors.push({ depth: depth, key: section.key });
+
             var row = document.createElement('label');
             markExt(row);
             row.className = 'dtu-lbd-row';
-            var indentPx = Math.max(0, Math.min(18, ((section.depth || 0) - minDepth) * 6));
-            row.style.paddingLeft = String(4 + indentPx) + 'px';
+            row.setAttribute('data-depth', String(Math.min(depth, 3)));
+            row.style.paddingLeft = String(4 + Math.min(48, depth * 16)) + 'px';
 
             var cb = document.createElement('input');
             markExt(cb);
             cb.type = 'checkbox';
             cb.setAttribute('data-section-key', section.key);
+            if (parentKey) cb.setAttribute('data-parent-key', parentKey);
             cb.checked = _lessonsBulkUiState.selectedKeys.has(section.key);
             cb.addEventListener('change', function () {
-                if (cb.checked) _lessonsBulkUiState.selectedKeys.add(section.key);
-                else _lessonsBulkUiState.selectedKeys.delete(section.key);
+                var selected = _lessonsBulkUiState.selectedKeys;
+                if (cb.checked) {
+                    selected.add(section.key);
+                    // The section brings everything below it: its own picks below it are folded in.
+                    lessonsBulkDescendantBoxes(rootEl, section.key).forEach(function (d) { selected.delete(d.getAttribute('data-section-key')); });
+                } else selected.delete(section.key);
+                syncLessonsBulkCoverage(rootEl, selected);
                 updateLessonsBulkRunButton(rootEl);
             });
 
@@ -652,13 +807,65 @@
         });
         list.appendChild(frag);
 
+        syncLessonsBulkCoverage(rootEl, _lessonsBulkUiState.selectedKeys);
         updateLessonsBulkRunButton(rootEl);
         if (showTopicCounts) fillLessonsBulkVideoSizes(rootEl, sections, sizeOu);
     }
 
+    // A selected section downloads every section below it, so those boxes show as checked and greyed
+    // (data-covered) and a run skips them. Un-ticking the parent frees them again (Daniel, 2026-12-05).
+    function lessonsBulkSectionBoxes(rootEl) {
+        return Array.from(rootEl.querySelectorAll('.dtu-lbd-list input[type="checkbox"][data-section-key]'));
+    }
+
+    function lessonsBulkDescendantBoxes(rootEl, key) {
+        var all = lessonsBulkSectionBoxes(rootEl);
+        var byKey = new Map(all.map(function (cb) { return [cb.getAttribute('data-section-key'), cb]; }));
+        return all.filter(function (cb) {
+            var p = cb.getAttribute('data-parent-key');
+            while (p) {
+                if (p === key) return true;
+                var up = byKey.get(p);
+                p = up ? up.getAttribute('data-parent-key') : '';
+            }
+            return false;
+        });
+    }
+
+    function syncLessonsBulkCoverage(rootEl, selected) {
+        var all = lessonsBulkSectionBoxes(rootEl);
+        var byKey = new Map(all.map(function (cb) { return [cb.getAttribute('data-section-key'), cb]; }));
+        var running = rootEl.classList.contains('dtu-lbd-running');
+        all.forEach(function (cb) {
+            var covered = false;
+            var p = cb.getAttribute('data-parent-key');
+            while (p && !covered) {
+                if (selected.has(p)) covered = true;
+                var up = byKey.get(p);
+                p = up ? up.getAttribute('data-parent-key') : '';
+            }
+            var row = cb.closest('.dtu-lbd-row');
+            if (covered) {
+                cb.checked = true;
+                cb.disabled = true;
+                cb.setAttribute('data-covered', '1');
+            } else {
+                cb.removeAttribute('data-covered');
+                cb.disabled = running;
+                cb.checked = selected.has(cb.getAttribute('data-section-key'));
+            }
+            if (row) {
+                row.classList.toggle('dtu-lbd-covered', covered);
+                if (covered) row.title = 'Included because the section above is selected';
+                else row.removeAttribute('title');
+            }
+        });
+    }
+
     // "12 topic pages, 3 videos, 410 MB": the video part appears once its sizes are read.
     function lessonsSectionMetaText(section, ou) {
-        var count = Number(section && section.unitCount || 0);
+        var counted = _lessonsTopicCounts.get(ou + '|' + (section && section.key));
+        var count = Number(counted != null ? counted : (section && section.unitCount || 0));
         if (!isFinite(count) || count < 0) count = 0;
         var text = String(count) + ' topic page' + (count === 1 ? '' : 's');
         var videos = _lessonsBulkVideo.describe(_lessonsVideoSummaries.get(ou + '|' + section.key));
@@ -678,10 +885,9 @@
         (Array.isArray(section.unitUrls) ? section.unitUrls : []).forEach(function (u) {
             var topic = parseLessonsTopicIds(u);
             if (topic) { add(topic.topicId, index.get(topic.topicId)); return; }
-            var unit = parseLessonsUnitIds(u);
-            if (!unit) return;
-            index.forEach(function (entry, topicId) {
-                if (entry.modules && entry.modules.indexOf(String(unit.unitId)) >= 0) add(topicId, entry);
+            getLessonsTocTopicUrlsUnderUnit(index, u).forEach(function (t) {
+                var ids = parseLessonsTopicIds(t);
+                if (ids) add(ids.topicId, index.get(ids.topicId));
             });
         });
         return items;
@@ -696,6 +902,13 @@
         try {
             var index = await loadLessonsTocIndex(ou);
             if (!index) return;
+            (sections || []).forEach(function (s) {
+                _lessonsTopicCounts.set(ou + '|' + s.key, lessonsSectionTopicItems(s, index).length);
+            });
+            rootEl.querySelectorAll('[data-section-meta]').forEach(function (el) {
+                var s = (sections || []).find(function (x) { return x.key === el.getAttribute('data-section-meta'); });
+                if (s) el.textContent = lessonsSectionMetaText(s, ou);
+            });
             for (var i = 0; i < todo.length; i++) {
                 var section = todo[i];
                 _lessonsVideoSummaries.set(ou + '|' + section.key, await _lessonsBulkVideo.summarize(ou, lessonsSectionTopicItems(section, index)));
@@ -767,10 +980,10 @@
             } else if (isLegacy) {
                 setLessonsBulkStatus(rootEl, 'No section folders found in the content tree yet.', '');
             } else {
-                setLessonsBulkStatus(rootEl, 'Tick course activity, then click "Download selected".', '');
+                setLessonsBulkStatus(rootEl, 'Tick course activity, then click the download button.', '');
             }
         } else if (!_lessonsBulkUiState.selectedKeys.size) {
-            setLessonsBulkStatus(rootEl, 'Select folders and click "Download selected".', '');
+            setLessonsBulkStatus(rootEl, 'Select folders, then click the download button.', '');
         }
 
         // Topic-count prefetch is intentionally disabled for legacy fallback paths.
@@ -855,7 +1068,20 @@
             else uiState.selectedKeys.delete(key);
         });
         if (!checked && uiState && uiState.selectedKeys) uiState.selectedKeys.clear();
+        if (uiState && uiState.selectedKeys) syncLessonsBulkCoverage(root, uiState.selectedKeys);
         updateLessonsBulkRunButton(root);
+    }
+
+    // The button explains itself until the student first opens the panel, in any course (Daniel, 2026-11-26).
+    var COURSE_DOWNLOAD_OPENED_KEY = 'dtuAfterDarkCourseDownloadOpened';
+
+    function courseDownloadOpenedBefore() {
+        try { return localStorage.getItem(COURSE_DOWNLOAD_OPENED_KEY) === '1'; } catch (e0) { return true; }
+    }
+
+    function markCourseDownloadOpened(root) {
+        root.classList.remove('dtu-lbd-new');
+        try { localStorage.setItem(COURSE_DOWNLOAD_OPENED_KEY, '1'); } catch (e0) { }
     }
 
     function insertLessonsBulkDownloadControl() {
@@ -989,7 +1215,16 @@
             var toggleLabel = scopeDoc.createElement('span');
             toggleLabel.className = 'dtu-lbd-toggle-label';
             toggleLabel.textContent = 'Download course';
+            var newLabel = scopeDoc.createElement('span');
+            newLabel.className = 'dtu-lbd-new-label';
+            newLabel.textContent = 'New';
+            var newLine = scopeDoc.createElement('span');
+            newLine.className = 'dtu-lbd-new-line';
+            newLine.textContent = 'Files and feedback in one ZIP';
+            toggleLabel.appendChild(newLabel);
+            toggleLabel.appendChild(newLine);
             toggle.appendChild(toggleLabel);
+            if (!courseDownloadOpenedBefore()) root.classList.add('dtu-lbd-new');
             toggle.appendChild(makeLessonsBulkIcon(scopeDoc, 'dtu-lbd-chevron', 'M4 6l4 4 4-4'));
 
             var panel = scopeDoc.createElement('div');
@@ -1090,9 +1325,40 @@
                 activityBox.appendChild(row);
             });
 
+            // Shown once this course was downloaded before: when, and New only or Everything.
+            var since = scopeDoc.createElement('div');
+            markExt(since);
+            since.className = 'dtu-lbd-since';
+            since.hidden = true;
+            var sinceText = scopeDoc.createElement('span');
+            markExt(sinceText);
+            sinceText.className = 'dtu-lbd-since-text';
+            since.appendChild(sinceText);
+            var segs = scopeDoc.createElement('span');
+            markExt(segs);
+            segs.className = 'dtu-lbd-segs';
+            segs.setAttribute('role', 'group');
+            segs.setAttribute('aria-label', 'What to download');
+            [['new', 'New only'], ['all', 'Everything']].forEach(function (pair) {
+                var seg = scopeDoc.createElement('button');
+                markExt(seg);
+                seg.type = 'button';
+                seg.className = 'dtu-lbd-mini dtu-lbd-seg';
+                seg.setAttribute('data-mode', pair[0]);
+                seg.setAttribute('aria-pressed', 'false');
+                seg.textContent = pair[1];
+                seg.addEventListener('click', function () {
+                    root.setAttribute('data-lbd-mode', pair[0]);
+                    updateLessonsBulkRunButton(root);
+                });
+                segs.appendChild(seg);
+            });
+            since.appendChild(segs);
+
             panel.appendChild(hint);
             panel.appendChild(list);
             panel.appendChild(activityBox);
+            panel.appendChild(since);
             panel.appendChild(actions);
             panel.appendChild(status);
 
@@ -1102,6 +1368,8 @@
                 else root.classList.add('dtu-open');
                 toggle.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
                 if (!isOpen) {
+                    markCourseDownloadOpened(root);
+                    syncLessonsBulkSince(root);
                     var openDoc = (root && root.ownerDocument) ? root.ownerDocument : scopeDoc;
                     if (isLegacyLessonsTreeDocument(openDoc)) maybeStartLegacyApiSectionsHydration(openDoc, root);
                     refreshLessonsBulkDownloadUi(root, true);

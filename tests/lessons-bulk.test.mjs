@@ -5,7 +5,7 @@ import { extractFunctions, loadModulesInternals, makeLocation, plain } from './_
 
 // A non-Learn host keeps the module's page-load init from running.
 const location = makeLocation('https://learn.inside.dtu.dk/d2l/le/lessons/123');
-const { api } = loadModulesInternals(['darkmode.lessons-bulk.zip.js', 'darkmode.lessons-bulk.tree.js', 'darkmode.lessons-bulk.fetch.js', 'darkmode.lessons-bulk.pdf-ink.js', 'darkmode.lessons-bulk.activity.js', 'darkmode.lessons-bulk.video.js', 'darkmode.lessons-bulk.js'], [
+const { api } = loadModulesInternals(['darkmode.lessons-bulk.zip.js', 'darkmode.lessons-bulk.tree.js', 'darkmode.lessons-bulk.fetch.js', 'darkmode.lessons-bulk.pdf-ink.js', 'darkmode.lessons-bulk.activity.js', 'darkmode.lessons-bulk.video.js', 'darkmode.lessons-bulk.history.js', 'darkmode.lessons-bulk.js'], [
     'toAbsoluteSamePageUrl',
     'decodeEscapedUrlText',
     'isLikelyDownloadUrl',
@@ -22,16 +22,19 @@ const { api } = loadModulesInternals(['darkmode.lessons-bulk.zip.js', 'darkmode.
     'buildStoreOnlyZipBlob',
     'buildLessonsTocIndex',
     'classifyTopicFromTocIndex',
+    'buildZipFolderPath',
     'shouldStartNewZipPart',
     'isTooLargeForZipEntry',
     'getZipPartFileName'
 ], { location: { ...location, hostname: 'not-learn.test' } });
 
 // The URL checks compare against the page host, so give them the real one.
-const learnModule = loadModulesInternals(['darkmode.lessons-bulk.zip.js', 'darkmode.lessons-bulk.tree.js', 'darkmode.lessons-bulk.fetch.js', 'darkmode.lessons-bulk.pdf-ink.js', 'darkmode.lessons-bulk.activity.js', 'darkmode.lessons-bulk.video.js', 'darkmode.lessons-bulk.js'], [
+const learnModule = loadModulesInternals(['darkmode.lessons-bulk.zip.js', 'darkmode.lessons-bulk.tree.js', 'darkmode.lessons-bulk.fetch.js', 'darkmode.lessons-bulk.pdf-ink.js', 'darkmode.lessons-bulk.activity.js', 'darkmode.lessons-bulk.video.js', 'darkmode.lessons-bulk.history.js', 'darkmode.lessons-bulk.js'], [
     'isLikelyDownloadUrl',
     'isStrictFileDownloadUrl',
-    'classifyTopicFromTocIndex'
+    'classifyTopicFromTocIndex',
+    'getLessonsTocFolders',
+    'getLessonsTocTopicUrlsUnderUnit'
 ], {
     location,
     document: { querySelectorAll: () => [], getElementById: () => null, addEventListener() {} }
@@ -72,6 +75,20 @@ test('only same-host course files count as downloads', () => {
     ];
     for (const url of yes) assert.equal(learn.isStrictFileDownloadUrl(url), true, url);
     for (const url of no) assert.equal(learn.isStrictFileDownloadUrl(url), false, url);
+});
+
+test('course files are downloads whatever their type; page assets are not', () => {
+    assert.equal(learn.isStrictFileDownloadUrl(LEARN + '/content/enforced/293867-X/led-diag.svg'), true, 'an SVG the teacher uploaded');
+    assert.equal(learn.isStrictFileDownloadUrl(LEARN + '/content/enforced/293867-X/sketch.js'), true);
+    assert.equal(learn.isStrictFileDownloadUrl(LEARN + '/lib/bsi/icon.svg'), false);
+    assert.equal(learn.isStrictFileDownloadUrl(LEARN + '/d2l/img/logo.svg'), false);
+});
+
+test('URL file names keep short, long and odd extensions and a literal percent sign', () => {
+    assert.equal(api.getFilenameFromUrl(LEARN + '/content/enforced/1/22051_mfile_template.m'), '22051_mfile_template.m');
+    assert.equal(api.getFilenameFromUrl(LEARN + '/content/enforced/1/fishery_model.insightmaker'), 'fishery_model.insightmaker');
+    assert.equal(api.getFilenameFromUrl(LEARN + '/content/enforced/1/ELEGOO%20Kit%200.25W%201%25%20Resistor.pdf'), 'ELEGOO Kit 0.25W 1% Resistor.pdf');
+    assert.equal(api.getFilenameFromUrl(LEARN + '/content/enforced/1/bad%E0name.pdf'), 'bad%E0name.pdf');
 });
 
 test('Content-Disposition filenames: RFC 5987 form wins and is decoded', () => {
@@ -120,6 +137,13 @@ test('zip entry names cannot escape the archive or break file systems', () => {
     assert.equal(api.sanitizeZipEntryName('   ', 'fallback'), 'fallback');
     assert.equal(api.sanitizeZipEntryName('x'.repeat(300), 'f').length, 180);
     assert.doesNotMatch(api.sanitizeZipEntryName('a\u0000b\u001fc', 'f'), /[\u0000-\u001f]/);
+    // Windows: no trailing dot or space, no device names, no half emoji at the cut.
+    assert.equal(api.sanitizeZipEntryName('Week 1 .', 'f'), 'Week 1');
+    assert.equal(api.sanitizeZipEntryName('x'.repeat(178) + ' .y', 'f'), 'x'.repeat(178));
+    assert.equal(api.sanitizeZipEntryName('CON', 'f'), '_CON');
+    assert.equal(api.sanitizeZipEntryName('nul.txt', 'f'), '_nul.txt');
+    assert.equal(api.sanitizeZipEntryName('Console.pdf', 'f'), 'Console.pdf');
+    assert.equal(api.sanitizeZipEntryName('x'.repeat(179) + '\u{1F600}', 'f'), 'x'.repeat(179));
 });
 
 test('CRC-32 matches zlib', () => {
@@ -171,13 +195,13 @@ test('the store-only zip is structurally valid and round-trips its files', async
 // Shape of GET /d2l/api/le/<v>/<ou>/content/toc (trimmed to the fields used).
 const TOC = {
     Modules: [{
-        ModuleId: 10, Title: 'Week 1', Topics: [
+        ModuleId: 1240010, Title: 'Week 1', Topics: [
             { TopicId: 1250101, TypeIdentifier: 'File', Url: '/content/enforced/326408-X/Week 1 slides.pdf', Title: 'Slides' },
             { TopicId: 1250102, TypeIdentifier: 'Link', Url: 'https://doi.org/10.1/abc', Title: 'Paper' },
             { TopicId: 1250103, TypeIdentifier: 'Link', Url: '/d2l/common/dialogs/quickLink/quickLink.d2l?ou=1', Title: 'Submit' }
         ],
         Modules: [{
-            ModuleId: 11, Title: 'Sub', Topics: [
+            ModuleId: 1240011, Title: 'Sub', Topics: [
                 { TopicId: 1250104, TypeIdentifier: 'File', Url: '/content/enforced/326408-X/page.html', Title: 'Web page' },
                 { TopicId: 1250105, TypeIdentifier: 'File', Url: '/d2l/lor/viewer/x', Title: 'Odd file' }
             ], Modules: []
@@ -203,13 +227,57 @@ test('TOC classification: files resolve directly, links are never files', () => 
     assert.deepEqual(learnClassify(index, topic(1250104)), { links: [LEARN + '/content/enforced/326408-X/page.html'], notFile: false });
 });
 
+test('TOC file URLs with a literal percent sign are encoded, not left invalid', () => {
+    const index = api.buildLessonsTocIndex({ Modules: [{ ModuleId: 1240020, Title: 'Kit', Topics: [
+        { TopicId: 1250201, TypeIdentifier: 'File', Url: '/content/enforced/293867-X/ELEGOO Kit 0.25W 1% Resistor.pdf', Title: 'Resistor' },
+        { TopicId: 1250202, TypeIdentifier: 'File', Url: '/content/enforced/293867-X/Already%20encoded.pdf', Title: 'Encoded' }
+    ], Modules: [] }] });
+    const topic = (id) => LEARN + '/d2l/le/lessons/293867/topics/' + id;
+    assert.deepEqual(learnClassify(index, topic(1250201)).links, [LEARN + '/content/enforced/293867-X/ELEGOO%20Kit%200.25W%201%25%20Resistor.pdf']);
+    assert.deepEqual(learnClassify(index, topic(1250202)).links, [LEARN + '/content/enforced/293867-X/Already%20encoded.pdf']);
+});
+
 test('TOC classification falls back for anything it cannot answer', () => {
     const index = api.buildLessonsTocIndex(TOC);
     const topic = (id) => LEARN + '/d2l/le/lessons/326408/topics/' + id;
     assert.equal(learnClassify(index, topic(1250105)), null, 'non-enforced file URLs use the old path');
     assert.equal(learnClassify(index, topic(1259999)), null, 'unknown topic');
-    assert.equal(learnClassify(index, LEARN + '/d2l/le/lessons/326408/units/10'), null, 'units are not topics');
+    assert.equal(learnClassify(index, LEARN + '/d2l/le/lessons/326408/units/1240010'), null, 'units are not topics');
     assert.equal(learnClassify(null, topic(1250101)), null, 'no index loaded');
+});
+
+test('ZIP folders follow the course contents: by the file, then by the page it was found on', () => {
+    const index = api.buildLessonsTocIndex(TOC);
+    const folders = (page, file) => plain(learnToc.getLessonsTocFolders(index, page, file));
+    const topic = (id) => LEARN + '/d2l/le/lessons/326408/topics/' + id;
+    const unit = (id) => LEARN + '/d2l/le/lessons/326408/units/' + id;
+    assert.deepEqual(folders(topic(1250101)), ['Week 1']);
+    assert.deepEqual(folders(topic(1250104)), ['Week 1', 'Sub']);
+    assert.deepEqual(folders(unit(1240011)), ['Week 1', 'Sub']);
+    // A file found while scanning the parent unit still lands in its own sub-module.
+    assert.deepEqual(folders(unit(1240010), LEARN + '/content/enforced/326408-X/page.html?ou=326408'), ['Week 1', 'Sub']);
+    assert.deepEqual(folders(unit(1240010), LEARN + '/content/enforced/326408-X/Week%201%20slides.pdf'), ['Week 1']);
+    assert.equal(learnToc.getLessonsTocFolders(index, topic(1259999)), null);
+    assert.equal(learnToc.getLessonsTocFolders(null, topic(1250101)), null);
+});
+
+test('a unit page gets every topic below it from the course TOC, sub-modules included', () => {
+    const index = api.buildLessonsTocIndex(TOC);
+    const unit = (id) => LEARN + '/d2l/le/lessons/326408/units/' + id;
+    const topic = (id) => LEARN + '/d2l/le/lessons/326408/topics/' + id;
+    assert.deepEqual(plain(learnToc.getLessonsTocTopicUrlsUnderUnit(index, unit(1240010))),
+        [1250101, 1250102, 1250103, 1250104, 1250105].map(topic));
+    assert.deepEqual(plain(learnToc.getLessonsTocTopicUrlsUnderUnit(index, unit(1240011))), [1250104, 1250105].map(topic));
+    assert.deepEqual(plain(learnToc.getLessonsTocTopicUrlsUnderUnit(index, unit(1249999))), [], 'module not in the TOC');
+    assert.deepEqual(plain(learnToc.getLessonsTocTopicUrlsUnderUnit(null, unit(1240010))), [], 'no TOC loaded');
+    assert.deepEqual(plain(learnToc.getLessonsTocTopicUrlsUnderUnit(index, topic(1250101))), [], 'a topic URL is not a unit');
+});
+
+test('ZIP folder paths: each title is one safe folder, empty titles dropped', () => {
+    assert.equal(api.buildZipFolderPath(['Week 1', 'Lab: A/B', '  ', '...Notes.']), 'Week 1/Lab_ A_B/Notes');
+    assert.equal(api.buildZipFolderPath(['x'.repeat(200)]).length, 80);
+    assert.equal(api.buildZipFolderPath(null), '');
+    assert.equal(api.buildZipFolderPath([]), '');
 });
 
 function learnClassify(index, url) {
@@ -291,6 +359,11 @@ async function runnerFixture({ legacy = false, extra = {} } = {}) {
             setLessonsBulkStatus: (root, text) => statuses.push(text),
             getCurrentLessonsOrgUnitId: () => '123',
             parseLessonsTopicIds: () => null,
+            getLessonsTocFolders: () => null,
+            getLessonsTocFileModified: () => '',
+            _lessonsBulkHistory: { read: async () => null, sinceLabel: () => '', itemKey: (k, id) => k + ':' + id, entrySig: () => '', isNew: () => true, save: async () => {} },
+            syncLessonsBulkSince() {},
+            buildZipFolderPath: (titles) => titles.filter(Boolean).join('/'),
             loadLessonsTocIndex: () => new Promise(resolve => pending.push(resolve)),
             fetchLessonsUnitDownloadResult: async () => ({ links: [], notFile: true }),
             getTopicLabelHintFromTopicUrl: () => '',
@@ -301,7 +374,7 @@ async function runnerFixture({ legacy = false, extra = {} } = {}) {
             ...extra
         }
     });
-    const root = { isConnected: true, ownerDocument: {}, querySelectorAll: (sel) => (/data-activity-key/.test(sel) ? [] : [{ checked: true, getAttribute: () => 'section' }]) };
+    const root = { isConnected: true, ownerDocument: {}, querySelectorAll: (sel) => (/data-activity-key/.test(sel) ? [] : [{ checked: true, getAttribute: () => 'section', hasAttribute: () => false }]) };
     const seed = () => { api.getLessonsBulkStateRefs().uiState.sections = [{key:'section',unitUrls:['https://learn.inside.dtu.dk/d2l/le/lessons/123/topics/456']}]; };
     seed();
     return { api, root, seed, pending, legacyPending, statuses, enable(v) { enabled = v; }, page(v) { lessonsPage = v; } };
@@ -331,14 +404,144 @@ test('a run that saved files ends with DTU\'s do-not-forward rule; a run that sa
         loadLessonsTocIndex: async () => null,
         fetchLessonsUnitDownloadResult: async () => ({ links: ['https://learn.inside.dtu.dk/content/enforced/123/notes.pdf'] }),
         isStrictFileDownloadUrl: () => true,
-        describeLessonsBundleResult: () => 'Saved 1 file.'
+        describeLessonsBundleResult: () => 'Saved 1 file.',
+        describeMultipleDownloadsNote: () => ''
     };
     const ok = await runnerFixture({ extra: { ...extra, downloadSingleBundledZipFromUrls: async () => ({ ok: true, failedNames: [] }) } });
     await ok.api.runLessonsBulkDownload(ok.root);
-    assert.match(ok.statuses.at(-1), /Saved 1 file\. For your own study: do not forward\./);
+    assert.match(ok.statuses.at(-1), /Saved 1 file\.\n\nFor your own study: do not forward\./);
     const bad = await runnerFixture({ extra: { ...extra, downloadSingleBundledZipFromUrls: async () => ({ ok: false }) } });
     await bad.api.runLessonsBulkDownload(bad.root);
     assert.doesNotMatch(bad.statuses.at(-1), /forward/);
+});
+test('Download new skips files saved before, records only what was saved, and Everything takes all', async () => {
+    const pdfA = 'https://learn.inside.dtu.dk/content/enforced/123/a.pdf';
+    const pdfB = 'https://learn.inside.dtu.dk/content/enforced/123/b.pdf';
+    const run = async (mode, record, failedUrls) => {
+        const zipped = []; const saves = [];
+        const f = await runnerFixture({ extra: {
+            _lessonsBulkActivity: { FORWARD_NOTE: 'x', collectCourseActivity: async () => ({ entries: [], notes: [], failed: [] }) },
+            _lessonsBulkVideo: { isVideoUrl: () => false },
+            loadLessonsTocIndex: async () => null,
+            fetchLessonsUnitDownloadResult: async () => ({ links: [pdfA, pdfB] }),
+            isStrictFileDownloadUrl: () => true,
+            describeLessonsBundleResult: () => 'Saved.',
+            describeMultipleDownloadsNote: () => '',
+            _lessonsBulkHistory: {
+                read: async () => record, sinceLabel: () => '3 Dec', itemKey: (k, id) => k + ':' + id, entrySig: () => '',
+                isNew: (rec, key, sig) => !rec || rec.items[key] !== sig,
+                save: async (ou, items) => { saves.push(items); }
+            },
+            downloadSingleBundledZipFromUrls: async (root, urls) => { zipped.push(...urls); return { ok: true, failedNames: [], failedUrls }; }
+        } });
+        f.root.getAttribute = (n) => (n === 'data-lbd-mode' ? mode : null);
+        await f.api.runLessonsBulkDownload(f.root);
+        return { zipped, saves, statuses: f.statuses };
+    };
+    const known = { t: 1, items: { ['f:' + pdfA]: '' } };
+    const onlyNew = await run(null, known, [pdfB]);
+    assert.deepEqual(onlyNew.zipped, [pdfB], 'a.pdf was saved before');
+    assert.deepEqual(onlyNew.saves, [], 'b.pdf failed, so nothing new is recorded');
+    const all = await run('all', known, []);
+    assert.deepEqual(all.zipped, [pdfA, pdfB]);
+    assert.deepEqual(Object.keys(all.saves[0]).sort(), ['f:' + pdfA, 'f:' + pdfB]);
+    const none = await run(null, { t: 1, items: { ['f:' + pdfA]: '', ['f:' + pdfB]: '' } }, []);
+    assert.deepEqual(none.zipped, []);
+    assert.match(none.statuses.at(-1), /^Everything you ticked was saved before \(last 3 Dec\)\. Missing a file\? Pick Everything\./);
+});
+
+test('Download new: a video found among the files is stored with its file date, so the next run skips it', async () => {
+    const mp4 = 'https://learn.inside.dtu.dk/content/enforced/123/lecture.mp4';
+    const run = async (record) => {
+        const saves = []; const videos = [];
+        const f = await runnerFixture({ extra: {
+            _lessonsBulkActivity: { FORWARD_NOTE: 'x', collectCourseActivity: async () => ({ entries: [], notes: [], failed: [] }) },
+            _lessonsBulkVideo: { isVideoUrl: (u) => /\.mp4$/.test(u), saveVideo: async (v) => { videos.push(v.url); return { ok: true }; } },
+            loadLessonsTocIndex: async () => null,
+            getLessonsTocFileModified: () => '2026-12-01T10:00:00.000Z',
+            getFilenameFromUrl: (u) => u.split('/').pop(),
+            fetchLessonsUnitDownloadResult: async () => ({ links: [mp4] }),
+            isStrictFileDownloadUrl: () => true,
+            describeLessonsBundleResult: () => 'Saved.',
+            describeMultipleDownloadsNote: () => '',
+            _lessonsBulkHistory: {
+                read: async () => record, sinceLabel: () => '3 Dec', itemKey: (k, id) => k + ':' + id, entrySig: () => '',
+                isNew: (rec, key, sig) => !rec || rec.items[key] !== sig,
+                save: async (ou, items) => { saves.push(items); }
+            },
+            downloadSingleBundledZipFromUrls: async () => ({ ok: true, failedNames: [], failedUrls: [] })
+        } });
+        f.root.getAttribute = () => null;
+        await f.api.runLessonsBulkDownload(f.root);
+        return { saves, videos };
+    };
+    const first = await run(null);
+    assert.deepEqual(first.videos, [mp4]);
+    assert.equal(JSON.stringify(first.saves[0]), JSON.stringify({ ['f:' + mp4]: '2026-12-01T10:00:00.000Z' }));
+    const second = await run({ t: 1, items: first.saves[0] });
+    assert.equal(second.videos.length, 0, 'the video saved last time is not started again');
+});
+
+test('when every file fails the status names them instead of a reason code', async () => {
+    const pdf = 'https://learn.inside.dtu.dk/content/enforced/123/gone.pdf';
+    const statuses = [];
+    const f = await runnerFixture({ extra: {
+        _lessonsBulkActivity: { FORWARD_NOTE: 'x', collectCourseActivity: async () => ({ entries: [], notes: [], failed: [] }) },
+        _lessonsBulkVideo: { isVideoUrl: () => false },
+        loadLessonsTocIndex: async () => null,
+        getFilenameFromUrl: (u) => u.split('/').pop(),
+        fetchLessonsUnitDownloadResult: async () => ({ links: [pdf] }),
+        isStrictFileDownloadUrl: () => true,
+        describeLessonsBundleResult: () => 'Saved.',
+        describeMultipleDownloadsNote: () => '',
+        _lessonsBulkHistory: { read: async () => null, sinceLabel: () => '', itemKey: (k, id) => k + ':' + id, entrySig: () => '', isNew: () => true, save: async () => {} },
+        downloadSingleBundledZipFromUrls: async () => ({ ok: false, reason: 'fetch-failed', failByReason: { http: 1 }, failedNames: ['gone.pdf'] })
+    } });
+    f.root.getAttribute = () => null;
+    await f.api.runLessonsBulkDownload(f.root);
+    assert.ok(f.statuses.some((s) => /^Nothing new was saved: 1 file could not be downloaded: gone\.pdf\. Open it on DTU Learn to check\./.test(s)), f.statuses.join(' / '));
+});
+
+test('a file whose name holds %20 is fetched again with its % escaped after a 404', async () => {
+    const asked = [];
+    const { extractFunctions } = await import('./_harness.mjs');
+    const { api } = extractFunctions('darkmode.lessons-bulk.zip.js', ['fetchFileForBundle'], {
+        globals: {
+            isStrictFileDownloadUrl: () => true, isTooLargeForZipEntry: () => false, logLessonsBulkDebug() {},
+            resolveDownloadFileName: (u) => decodeURIComponent(u.split('/').pop()),
+            lessonsBulkFetch: async (u) => { asked.push(u); const ok = /%2520/.test(u); return { ok, status: ok ? 200 : 404, url: u, headers: { get: (h) => (h === 'content-type' ? 'application/pdf' : null) }, arrayBuffer: async () => new ArrayBuffer(3) }; }
+        }
+    });
+    const r = await api.fetchFileForBundle('https://learn.inside.dtu.dk/content/enforced/1-X/Fysik%20(PG)%2010065.pdf', 0);
+    assert.equal(r.ok, true);
+    assert.equal(r.url, 'https://learn.inside.dtu.dk/content/enforced/1-X/Fysik%20(PG)%2010065.pdf', 'the record keeps the listed URL');
+    assert.deepEqual(asked, ['https://learn.inside.dtu.dk/content/enforced/1-X/Fysik%20(PG)%2010065.pdf', 'https://learn.inside.dtu.dk/content/enforced/1-X/Fysik%2520(PG)%252010065.pdf']);
+});
+
+test('a teacher HTML page brings the pictures and linked documents beside it, only relative paths below its folder', async () => {
+    const asked = [];
+    const { extractFunctions } = await import('./_harness.mjs');
+    const { api } = extractFunctions('darkmode.lessons-bulk.zip.js', ['fetchPageFiles'], {
+        globals: {
+            isTooLargeForZipEntry: () => false,
+            lessonsBulkFetch: async (u) => { asked.push(u); return { ok: true, headers: { get: () => 'image/png' }, arrayBuffer: async () => new ArrayBuffer(4) }; }
+        }
+    });
+    const html = '<p><img src="Peer%20feedback.png"> <img alt="x" src="./img/a b.png"> <img src="../up.png"> <img src="/abs.png">'
+        + ' <img src="https://elsewhere.example/x.png"> <img src="data:image/png;base64,AA"> <img src="Peer%20feedback.png">'
+        + ' <a href="FCR%20salmonids.pdf">FCR</a> <a href="Other%20page.html">x</a> <a href="/content/enforced/9-X/abs.pdf">y</a></p>';
+    const out = await api.fetchPageFiles(new TextEncoder().encode(html), 'https://learn.inside.dtu.dk/content/enforced/9-X/Task%201/page.html');
+    assert.equal(JSON.stringify(out.map((a) => a.rel)), JSON.stringify(['Peer feedback.png', 'img/a b.png', 'FCR salmonids.pdf']));
+    assert.deepEqual(asked, ['https://learn.inside.dtu.dk/content/enforced/9-X/Task%201/Peer%20feedback.png', 'https://learn.inside.dtu.dk/content/enforced/9-X/Task%201/img/a%20b.png', 'https://learn.inside.dtu.dk/content/enforced/9-X/Task%201/FCR%20salmonids.pdf']);
+});
+
+test('a TOC file name with a bare % keeps its folder and date', async () => {
+    const { extractFunctions } = await import('./_harness.mjs');
+    const { api } = extractFunctions('darkmode.lessons-bulk.fetch.js', ['tocFilePathKey']);
+    const listed = '/content/enforced/9-X/Kit 0.25W 1%%20Resistor.pdf';
+    const fetched = 'https://learn.inside.dtu.dk/content/enforced/9-X/Kit%200.25W%201%25%20Resistor.pdf';
+    assert.equal(api.tocFilePathKey(listed), '/content/enforced/9-x/kit 0.25w 1% resistor.pdf');
+    assert.equal(api.tocFilePathKey(fetched), api.tocFilePathKey(listed));
 });
 
 test('disabled content download does not request metadata or files', async () => {
@@ -406,7 +609,7 @@ test('duplicate download clicks cannot overlap legacy preflight', async () => {
 
 test('a lesson page that could not be fetched is reported as unread, not as empty', async () => {
     const topic = LEARN + '/d2l/le/lessons/123/topics/456';
-    const load = (fetch) => loadModulesInternals(['darkmode.lessons-bulk.zip.js', 'darkmode.lessons-bulk.tree.js', 'darkmode.lessons-bulk.fetch.js', 'darkmode.lessons-bulk.pdf-ink.js', 'darkmode.lessons-bulk.activity.js', 'darkmode.lessons-bulk.video.js', 'darkmode.lessons-bulk.js'],
+    const load = (fetch) => loadModulesInternals(['darkmode.lessons-bulk.zip.js', 'darkmode.lessons-bulk.tree.js', 'darkmode.lessons-bulk.fetch.js', 'darkmode.lessons-bulk.pdf-ink.js', 'darkmode.lessons-bulk.activity.js', 'darkmode.lessons-bulk.video.js', 'darkmode.lessons-bulk.history.js', 'darkmode.lessons-bulk.js'],
         ['fetchLessonsUnitDownloadResult', 'describeLessonsBulkEmptyResult'],
         { location: { ...location, hostname: 'not-learn.test' }, fetch }).api;
 
@@ -425,9 +628,24 @@ test('a lesson page that could not be fetched is reported as unread, not as empt
         'Could not read 2 of 3 lesson pages. Try again.');
 });
 
+test('a unit section keeps the Brightspace-hosted videos of the topics below it', async () => {
+    const toc = { Modules: [{ ModuleId: 1240030, Title: 'Week 9', Topics: [
+        { TopicId: 1250301, TypeIdentifier: 'ContentService', Url: 'd2l:brightspace:content:eu-west-1:x:video:abc/latest', Title: 'L09 video 1.mp4' }
+    ], Modules: [] }] };
+    const { api } = loadModulesInternals(['darkmode.lessons-bulk.zip.js', 'darkmode.lessons-bulk.tree.js', 'darkmode.lessons-bulk.fetch.js', 'darkmode.lessons-bulk.pdf-ink.js', 'darkmode.lessons-bulk.activity.js', 'darkmode.lessons-bulk.video.js', 'darkmode.lessons-bulk.history.js', 'darkmode.lessons-bulk.js'],
+        ['loadLessonsTocIndex', 'fetchLessonsUnitDownloadResult'],
+        {
+            location: { ...location, hostname: 'not-learn.test' },
+            fetch: async (url) => ({ ok: true, status: 200, url: String(url), json: async () => (/\/content\/toc$/.test(String(url)) ? toc : {}), text: async () => '' })
+        });
+    await api.loadLessonsTocIndex('123');
+    const result = await api.fetchLessonsUnitDownloadResult(LEARN + '/d2l/le/lessons/123/units/1240030');
+    assert.deepEqual(plain(result.videos || []), [{ orgUnitId: '123', topicId: '1250301', title: 'L09 video 1.mp4' }]);
+});
+
 test('the legacy module tree reads topics and child modules from the structure API', async () => {
     const structure = { Modules: [{ Id: 50009, Title: 'Week 2' }], Topics: [{ TopicId: 40041, Title: 'Slides' }] };
-    const { api } = loadModulesInternals(['darkmode.lessons-bulk.zip.js', 'darkmode.lessons-bulk.tree.js', 'darkmode.lessons-bulk.fetch.js', 'darkmode.lessons-bulk.pdf-ink.js', 'darkmode.lessons-bulk.activity.js', 'darkmode.lessons-bulk.video.js', 'darkmode.lessons-bulk.js'],
+    const { api } = loadModulesInternals(['darkmode.lessons-bulk.zip.js', 'darkmode.lessons-bulk.tree.js', 'darkmode.lessons-bulk.fetch.js', 'darkmode.lessons-bulk.pdf-ink.js', 'darkmode.lessons-bulk.activity.js', 'darkmode.lessons-bulk.video.js', 'darkmode.lessons-bulk.history.js', 'darkmode.lessons-bulk.js'],
         ['buildLegacyModuleTreeViaApi'],
         {
             location: { ...location, hostname: 'not-learn.test' },
@@ -464,6 +682,37 @@ test('the hidden-frame scanner moves to the next URL on an empty tree read, then
 
     const failed = await api.scanLegacyTreeInHiddenFrame(hostDoc, ['https://a/1'], 5000, async () => { throw new Error('x'); });
     assert.deepEqual(plain(failed), [], 'a failing read on the last URL gives an empty list, not a rejection');
+});
+
+test('an open Learn tree: a unit section stands for everything under it, not only the topics on screen', () => {
+    // 22051, 11 Dec: once Learn opened the tree, "Assignments" kept only the 3 visible file topics; its links to
+    // assignments (tree links that are not lesson URLs) were left out, so ticking it saved 3 files instead of 14.
+    const base = '/d2l/le/lessons/9/';
+    const item = (href, parent) => {
+        const el = { tagName: 'D2L-LIST-ITEM-NAV', parentElement: parent || null, getAttribute: (n) => (n === 'action-href' ? href : null) };
+        return el;
+    };
+    const top = item(base + 'units/100001');
+    const closed = item(base + 'units/100002', top);
+    const open = item(base + 'units/100003', top);
+    const t1 = item(base + 'topics/100031', open);
+    const t2 = item(base + 'topics/100032', open);
+    const tocHost = { shadowRoot: {} };
+    const { api } = extractFunctions('darkmode.lessons-bulk.tree.js', ['buildLessonsTreeSections', 'sanitizeLessonsSectionUnitUrls', 'getValidLessonsContentId', 'isValidLessonsContentId', 'getNumericIdString', 'parseLessonsTopicIdFromUrl', 'parseLessonsUnitIdFromUrl'], {
+        globals: {
+            window: { location: { href: 'https://learn.inside.dtu.dk' + base } }, document: {},
+            getLessonsRuntimeDocument: () => ({}), getLessonsTocHost: () => tocHost,
+            deepQueryAll: () => [top, closed, open, t1, t2],
+            getLessonsTreeLabel: () => 'x',
+            toAbsoluteSamePageUrl: (u) => (!u ? '' : /^https:/.test(u) ? u : 'https://learn.inside.dtu.dk' + u),
+            buildLessonsTreeSectionsLegacy: () => [], logLessonsBulkDebug() {}
+        }
+    });
+    const sections = plain(api.buildLessonsTreeSections());
+    const urls = (n) => sections[n].unitUrls.map((u) => u.replace(/^.*lessons\/9\//, '')).sort();
+    assert.deepEqual(urls(0), ['units/100001']);
+    assert.deepEqual(urls(1), ['units/100002']);
+    assert.deepEqual(urls(2), ['units/100003']);
 });
 
 test('a legacy section load for the previous course cannot fill or end the next course\'s load', async () => {

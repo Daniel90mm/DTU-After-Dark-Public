@@ -59,80 +59,6 @@
         return addLine;
     }
 
-    function showBusSetupPrompt() {
-        var core = getCore();
-        var ensureBusStyles = core.ensureBusStyles;
-        var isDarkModeEnabled = core.isDarkModeEnabled;
-        var isDTULearnHomepage = core.isDTULearnHomepage;
-        var getBusSetupDoneKey = core.getBusSetupDoneKey;
-        if (!isTopWindow()) return;
-        if (!isDTULearnHomepage()) return;
-        if (localStorage.getItem(getBusSetupDoneKey())) return;
-        if (document.querySelector('.dtu-bus-setup-prompt')) return;
-        ensureBusStyles();
-
-        var prompt = document.createElement('div');
-        markExt(prompt);
-        prompt.className = 'dtu-bus-setup-prompt';
-        prompt.setAttribute('role', 'dialog');
-        prompt.setAttribute('aria-modal', 'false');
-        prompt.setAttribute('aria-labelledby', 'dtu-bus-setup-title');
-        prompt.setAttribute('data-theme', isDarkModeEnabled() ? 'dark' : 'light');
-
-        var title = document.createElement('h2');
-        markExt(title);
-        title.id = 'dtu-bus-setup-title';
-        title.textContent = 'Bus times in the menu bar';
-
-        var desc = document.createElement('p');
-        markExt(desc);
-        desc.textContent = 'Pick up to three bus lines near your campus and see their next departures next to Library. You can change this later in Settings.';
-
-        var actions = document.createElement('div');
-        markExt(actions);
-        actions.className = 'dtu-bus-setup-actions';
-
-        function closePrompt(after) {
-            document.removeEventListener('keydown', onKey, true);
-            prompt.removeAttribute('data-open');
-            setTimeout(function () {
-                prompt.remove();
-                if (after) after();
-            }, 220);
-        }
-        function onKey(e) {
-            if (e.key === 'Escape' && prompt.isConnected) closePrompt(null);
-        }
-
-        var setupBtn = document.createElement('button');
-        markExt(setupBtn);
-        setupBtn.type = 'button';
-        setupBtn.className = 'dtu-bus-setup-primary';
-        setupBtn.textContent = 'Choose lines';
-        setupBtn.addEventListener('click', function () { closePrompt(showBusConfigModal); });
-
-        var dismissBtn = document.createElement('button');
-        markExt(dismissBtn);
-        dismissBtn.type = 'button';
-        dismissBtn.className = 'dtu-bus-setup-secondary';
-        dismissBtn.textContent = 'Not now';
-        dismissBtn.addEventListener('click', function () {
-            localStorage.setItem(getBusSetupDoneKey(), 'dismissed');
-            closePrompt(null);
-        });
-
-        actions.appendChild(setupBtn);
-        actions.appendChild(dismissBtn);
-        prompt.appendChild(title);
-        prompt.appendChild(desc);
-        prompt.appendChild(actions);
-        document.body.appendChild(prompt);
-        document.addEventListener('keydown', onKey, true);
-        requestAnimationFrame(function () {
-            requestAnimationFrame(function () { prompt.setAttribute('data-open', '1'); });
-        });
-    }
-
     function showBusConfigModal() {
         var core = getCore();
         var presets = getPresets();
@@ -287,32 +213,17 @@
                 dismissModal();
                 return;
             }
-            if (e.key !== 'Tab') return;
-            var focusables = Array.prototype.filter.call(
-                modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'),
-                function (el) { return el.offsetParent !== null; }
-            );
-            if (!focusables.length) { e.preventDefault(); modal.focus(); return; }
-            var first = focusables[0];
-            var last = focusables[focusables.length - 1];
-            var active = document.activeElement;
-            if (!modal.contains(active)) {
-                e.preventDefault();
-                (e.shiftKey ? last : first).focus();
-            } else if (e.shiftKey && (active === first || active === modal)) {
-                e.preventDefault();
-                last.focus();
-            } else if (!e.shiftKey && active === last) {
-                e.preventDefault();
-                first.focus();
-            }
+            dom.keepTabInside(modal, e);
         }
 
         function dismissModal() {
             if (isClosing) return;
             isClosing = true;
             document.removeEventListener('keydown', onModalKey, true);
-            try { if (returnFocusTo && returnFocusTo.isConnected && returnFocusTo.focus) returnFocusTo.focus(); } catch (eFocus) { }
+            // Opened from the Bus times item, which is gone by now: Settings (where the bus lines live) takes focus instead.
+            var hadTarget = returnFocusTo && returnFocusTo.isConnected && returnFocusTo !== document.body && returnFocusTo !== document.documentElement;
+            var focusTarget = hadTarget ? returnFocusTo : document.querySelector('.dtu-settings-nav-item button');
+            try { if (focusTarget && focusTarget.focus) focusTarget.focus(); } catch (eFocus) { }
 
             var config = getBusConfig();
             if (!config || !config.lines || config.lines.length === 0) {
@@ -579,7 +490,6 @@
     }
 
     globalThis.DTUAfterDarkBusSetup = {
-        showBusSetupPrompt: showBusSetupPrompt,
         showBusConfigModal: showBusConfigModal
     };
 })();

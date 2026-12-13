@@ -278,7 +278,8 @@ function loadCampusnetGpaApi({ document = new FakeDocument(), dark = false, deps
             campusnetTermForExam,
             updateProjectedGPA: typeof updateProjectedGPA === 'function'
                 ? updateProjectedGPA : undefined,
-            publicApi: globalThis.DTUAfterDarkCampusnetGpa
+            publicApi: globalThis.DTUAfterDarkCampusnetGpa,
+            get observers() { return globalThis.observers; }
         };})();`
     );
 
@@ -287,7 +288,9 @@ function loadCampusnetGpaApi({ document = new FakeDocument(), dark = false, deps
         document,
         globalThis: null,
         localStorage: storage || { getItem() { return null; }, setItem() {} },
-        window: { location }
+        window: { location },
+        // Records each observer; a test fires the callbacks to stand in for the parser adding nodes.
+        MutationObserver: class { constructor(fn) { this.fn = fn; (sandbox.observers = sandbox.observers || []).push(this); } observe() {} disconnect() { this.off = true; } }
     };
     if (deps) {
         sandbox.DTUAfterDarkCampusnetGpaDeps = {
@@ -461,6 +464,23 @@ test('the GPA waits for the whole grades table, which CampusNet still parses whe
     assert.match(allText(table.querySelector('.gpa-row')), /7\.32/);
 });
 
+test('the GPA is drawn as soon as the parser has closed the grades table, not at DOMContentLoaded', () => {
+    // CampusNet's scripts sit at the end of the page: DOMContentLoaded came seconds after the
+    // table was painted, and the rows drawn then pushed the page down (layout shift, 2026-12-02).
+    const document = new FakeDocument();
+    document.readyState = 'loading';
+    document.addEventListener = () => {};
+    const table = buildGradesFixture(document);
+    const api = loadCampusnetGpaApi({ document, location: { hostname: 'campusnet.dtu.dk', pathname: '/cnnet/Grades/Grades.aspx' } });
+    const fire = () => (api.observers || []).filter((o) => !o.off).forEach((o) => o.fn([]));
+    fire();
+    assert.equal(table.querySelector('.gpa-row'), null, 'table still open: rows may follow');
+    document.body.appendChild(document.createElement('footer'));
+    fire();
+    assert.match(allText(table.querySelector('.gpa-row')), /7\.32/);
+    assert.ok(table.querySelector('.gpa-sim-add-row'));
+});
+
 test('an unreadable ignored-course list withholds the GPA instead of counting ignored courses again', () => {
     const throwing = { getItem() { throw new Error('storage blocked'); }, setItem() {} };
     const stored = raw => ({ getItem: k => k === 'gpaExcludedActualRows' ? raw : null, setItem() {} });
@@ -610,7 +630,7 @@ test('"Add planned grade" sits beside "Only show passed courses" and the estimat
 
         const button = controls.children.find(child => child.className === 'gpa-sim-add-btn');
         assert.ok(button, 'button is placed with the page controls');
-        assert.equal(button.children.map(child => child.textContent).join(''), '+Add planned grade');
+        assert.equal(button.children.map(child => child.textContent).join(''), '+Add planned gradeNew', 'New label until a planned grade is first added');
         assert.equal(button.style.getPropertyValue('background'), 'transparent', 'outlined, not a filled pill');
         assert.equal(table.querySelector('.gpa-sim-add-row').style.getPropertyValue('display'), 'none');
         assert.equal(table.querySelectorAll('.gpa-sim-disclaimer-row').length, saved ? 1 : 0);

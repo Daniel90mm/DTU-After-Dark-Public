@@ -110,6 +110,9 @@
     // part is saved and released as soon as it is full, which also caps memory
     // at about one part instead of the whole course.
     var LESSONS_BULK_ZIP_PART_MAX_BYTES = 2e9;
+    // Chrome cancels a blob download above about 520 MB (Chrome 158, 2026-12-04: 503 MB saved,
+    // 545 MB and 839 MB never arrived, with or without Playwright). Firefox saved 1.68 GB.
+    var LESSONS_BULK_ZIP_PART_MAX_BYTES_CHROMIUM = 450e6;
     var LESSONS_BULK_ZIP_PART_MAX_ENTRIES = 65000;
 
     function getFilenameFromContentDisposition(contentDisposition) {
@@ -133,7 +136,8 @@
             var u = new URL(url, window.location.href);
             var path = (u.pathname || '').split('/');
             var last = path.length ? path[path.length - 1] : '';
-            if (last && /\.[a-z0-9]{2,8}$/i.test(last)) return decodeURIComponent(last);
+            try { last = decodeURIComponent(last); } catch (eDecode) { }
+            if (last && hasFilenameExtension(last)) return last;
         } catch (e0) { }
         return 'downloaded-file';
     }
@@ -238,9 +242,22 @@
         if (!v) v = fallback || 'file';
         v = v.replace(/[<>:"/\\|?*\x00-\x1F]/g, '_');
         v = v.replace(/\s+/g, ' ');
-        v = v.replace(/^\.+/, '').replace(/\.+$/, '');
+        v = v.replace(/^\.+/, '');
+        // Windows cannot open a name ending in a dot or space, or named after a
+        // device (CON, NUL.txt), and a cut must not split an emoji in half.
+        v = v.slice(0, 180).replace(/[\uD800-\uDBFF]$/, '').replace(/[. ]+$/, '');
         if (!v) v = fallback || 'file';
-        return v.slice(0, 180);
+        if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(v)) v = '_' + v;
+        return v;
+    }
+
+    // Course contents titles (outermost first) as a ZIP folder path, '' for none.
+    function buildZipFolderPath(titles) {
+        return (Array.isArray(titles) ? titles : []).filter(function (t) {
+            return String(t || '').trim();
+        }).map(function (t) {
+            return sanitizeZipEntryName(String(t).trim().slice(0, 80), '_');
+        }).join('/');
     }
 
     function getLessonsBulkZipCrcTable() {
@@ -358,10 +375,49 @@
         return new Blob(chunks, { type: 'application/zip' });
     }
 
+    // A teacher's HTML page shows pictures and links documents stored beside it on DTU Learn. The ZIP keeps
+    // the page in its Content folder, so those files go along at the same relative path (326408, 2026-12-11:
+    // 4 pictures and 6 linked PDFs and spreadsheets were missing offline). Only relative paths below the
+    // page's folder; links only to document files, not to other pages; at most 40.
+    async function fetchPageFiles(bytes, pageUrl) {
+        var text = '';
+        try { text = new TextDecoder().decode(bytes); } catch (e0) { return []; }
+        var rels = [];
+        var re = /<img\b[^>]*?\bsrc\s*=\s*["']([^"'#?]+)["']|<a\b[^>]*?\bhref\s*=\s*["']([^"'#?]+\.(?:pdf|xlsx?|docx?|pptx?|csv|txt|zip|m|py|ipynb|png|jpe?g|gif|svg))["']/gi;
+        var m;
+        while ((m = re.exec(text)) && rels.length < 40) {
+            var src = (m[1] || m[2] || '').trim();
+            if (!src || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.charAt(0) === '/' || /(^|\/)\.\.(\/|$)/.test(src)) continue;
+            var rel;
+            try { rel = decodeURIComponent(src).replace(/^\.\//, ''); } catch (e1) { continue; }
+            if (rels.indexOf(rel) === -1) rels.push(rel);
+        }
+        var out = [];
+        for (var i = 0; i < rels.length; i++) {
+            try {
+                var target = new URL(rels[i].split('/').map(encodeURIComponent).join('/'), pageUrl);
+                if (target.origin !== new URL(pageUrl).origin) continue;
+                var resp = await lessonsBulkFetch(target.href, { credentials: 'include', cache: 'no-store' });
+                var type = resp && resp.headers && resp.headers.get ? String(resp.headers.get('content-type') || '') : '';
+                if (!resp || !resp.ok || /^\s*text\/html\b/i.test(type)) continue;
+                var pic = new Uint8Array(await resp.arrayBuffer());
+                if (pic.length && !isTooLargeForZipEntry(pic.length)) out.push({ rel: rels[i], bytes: pic });
+            } catch (e2) { }
+        }
+        return out;
+    }
+
     async function fetchFileForBundle(url, index) {
         try {
             if (!isStrictFileDownloadUrl(url)) return { ok: false, reason: 'invalid-url' };
             var resp = await lessonsBulkFetch(url, { credentials: 'include', cache: 'no-store' });
+            // A file whose own name holds "%20" is listed by Learn's TOC without escaping its "%" (187977,
+            // 2026-12-11: 404 as listed); try once more with every "%" escaped.
+            if (resp && resp.status === 404 && /\/content\/enforced\/[^?#]*%[0-9a-f]{2}/i.test(url)) {
+                var literal = url.replace(/^([^?#]*)/, function (p) { return p.replace(/%/g, '%25'); });
+                var retry = await lessonsBulkFetch(literal, { credentials: 'include', cache: 'no-store' });
+                if (retry && retry.ok) resp = retry;
+            }
             if (!resp || !resp.ok) {
                 return { ok: false, reason: 'http', status: resp ? resp.status : 'no_response', finalUrl: resp && resp.url ? resp.url : '' };
             }
@@ -391,7 +447,8 @@
                 contentType: ct,
                 fileName: fileName
             });
-            return { ok: true, name: fileName, bytes: bytes, url: url };
+            var assets = /\.html?$/i.test(String(fileName || '')) ? await fetchPageFiles(bytes, finalUrl) : [];
+            return { ok: true, name: fileName, bytes: bytes, url: url, assets: assets };
         } catch (e0) {
             return { ok: false, reason: 'fetch', error: String(e0 && e0.message ? e0.message : e0) };
         }
@@ -437,7 +494,9 @@
     }
 
     function getLessonsBulkZipPartLimits() {
-        var maxBytes = LESSONS_BULK_ZIP_PART_MAX_BYTES;
+        var isFirefox = false;
+        try { isFirefox = /Firefox\//.test(String(navigator.userAgent || '')); } catch (eUa) { }
+        var maxBytes = isFirefox ? LESSONS_BULK_ZIP_PART_MAX_BYTES : LESSONS_BULK_ZIP_PART_MAX_BYTES_CHROMIUM;
         // Debug-only override (MB) so the split can be exercised on small courses.
         try {
             var mb = Number(localStorage.getItem('dtu_after_dark_bulk_zip_part_mb'));
@@ -482,7 +541,8 @@
 
     // extraEntries: files the run made itself ({path, bytes}, path already unique, may hold
     // folders), such as the course activity pages; they go first.
-    async function downloadSingleBundledZipFromUrls(rootEl, urls, extraEntries) {
+    // folderByUrl: optional Map of file URL to its folder path (buildZipFolderPath).
+    async function downloadSingleBundledZipFromUrls(rootEl, urls, extraEntries, folderByUrl) {
         var list = Array.from(new Set((urls || []).filter(function (u) { return isStrictFileDownloadUrl(u); })));
         var extra = Array.isArray(extraEntries) ? extraEntries : [];
         if (!list.length && !extra.length) return { ok: false, reason: 'no-files' };
@@ -492,6 +552,7 @@
         var failByReason = {};
         var usedNames = new Set();
         var failedNames = [];
+        var failedUrls = [];
         var partEntries = [];
         var partBytes = 0;
         var zipNames = [];
@@ -514,10 +575,12 @@
                 var reason = (r && r.reason) ? r.reason : 'unknown';
                 failByReason[reason] = (failByReason[reason] || 0) + 1;
                 failedNames.push(getFilenameFromUrl(list[i]) || ('file ' + String(i + 1)));
+                failedUrls.push(list[i]);
                 logLessonsBulkDebug('bundle_fetch_fail', { url: list[i], result: r || null });
                 return;
             }
-            var entryName = r.path || sanitizeZipEntryName(r.name, 'file-' + String(i + 1));
+            var folder = (i >= 0 && folderByUrl && folderByUrl.get(list[i])) || '';
+            var entryName = r.path || ((folder ? folder + '/' : '') + sanitizeZipEntryName(r.name, 'file-' + String(i + 1)));
             // Number a repeated name until the result is unused: "a (1).txt" may
             // itself be a real file name further down the list.
             var finalName = entryName;
@@ -532,6 +595,15 @@
             partEntries.push({ name: finalName, bytes: r.bytes, date: new Date() });
             partBytes += r.bytes.length;
             fileCount++;
+            // The page's pictures beside it, in the same part, so its relative links keep working.
+            var pageDir = finalName.lastIndexOf('/') >= 0 ? finalName.slice(0, finalName.lastIndexOf('/') + 1) : '';
+            (r.assets || []).forEach(function (a) {
+                var assetName = pageDir + a.rel;
+                if (usedNames.has(assetName.toLowerCase())) return;
+                usedNames.add(assetName.toLowerCase());
+                partEntries.push({ name: assetName, bytes: a.bytes, date: new Date() });
+                partBytes += a.bytes.length;
+            });
         }
 
         // Fetch a few files at once, but add them to parts strictly in list
@@ -568,7 +640,7 @@
         throwIfLessonsBulkAborted();
         if (partEntries.length) savePart(true);
         if (!zipNames.length) return { ok: false, reason: 'fetch-failed', failByReason: failByReason, failedNames: failedNames };
-        return { ok: true, fileCount: fileCount, parts: zipNames.length, failByReason: failByReason, failedNames: failedNames, zipName: zipNames[0], zipNames: zipNames };
+        return { ok: true, fileCount: fileCount, parts: zipNames.length, partMaxBytes: limits.maxBytes, failByReason: failByReason, failedNames: failedNames, failedUrls: failedUrls, zipName: zipNames[0], zipNames: zipNames };
     }
 
     try {
@@ -593,6 +665,7 @@
             getExtensionFromContentType: getExtensionFromContentType,
             resolveDownloadFileName: resolveDownloadFileName,
             sanitizeZipEntryName: sanitizeZipEntryName,
+            buildZipFolderPath: buildZipFolderPath,
             getLessonsBulkZipCrcTable: getLessonsBulkZipCrcTable,
             crc32Bytes: crc32Bytes,
             zipDosDateTime: zipDosDateTime,

@@ -115,6 +115,22 @@ function readZipEntries(buf) {
     return entries;
 }
 
+test('Chromium browsers get ZIP parts under the size Chrome can save; Firefox keeps 2 GB parts', () => {
+    // Measured 2026-12-04 in Google Chrome 158 without Playwright: a 419 MB blob download is saved,
+    // an 839 MB one never arrives; 503 MB saved and 545 MB was cancelled. Firefox saved 1.68 GB.
+    const limitsFor = (userAgent) => loadModuleInternals('darkmode.lessons-bulk.zip.js', ['getLessonsBulkZipPartLimits'], {
+        location: LOCATION, navigator: { userAgent }, localStorage: { getItem: () => null }
+    }).api.getLessonsBulkZipPartLimits().maxBytes;
+    assert.equal(limitsFor('Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36'), 450e6);
+    assert.equal(limitsFor('Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0'), 2e9);
+
+    const { api } = extractFunctions('darkmode.lessons-bulk.js', ['describeLessonsBundleResult']);
+    assert.match(api.describeLessonsBundleResult({ ok: true, parts: 2, fileCount: 75, partMaxBytes: 450e6, failByReason: {}, failedNames: [] }),
+        /^Started 2 ZIP downloads \(75 files, split into parts of up to 450 MB\)\.$/);
+    assert.match(api.describeLessonsBundleResult({ ok: true, parts: 2, fileCount: 75, partMaxBytes: 2e9, failByReason: {}, failedNames: [] }),
+        /split into parts of up to 2 GB\)/);
+});
+
 test('a duplicate name is renumbered until it is unused, never onto an existing name', async () => {
     /**
      * Invariant 2: no file may be replaced. Renaming a duplicate must keep
@@ -209,6 +225,18 @@ test('a file that fails is returned by name, and the status names it', async () 
     assert.match(api.describeLessonsBundleResult({ ok: true, parts: 1, fileCount: 2, failByReason: {}, failedNames: [] }), /^Started 1 bundled ZIP download \(2 files\)\.$/);
 });
 
+test('files go into their course contents folders; a file without one stays at the top', async () => {
+    const a = LEARN + '/content/enforced/1/a.pdf';
+    const b = LEARN + '/content/enforced/2/a.pdf';
+    const c = LEARN + '/content/enforced/3/c.txt';
+    const env = loadZipOnly(async (url) => response({ url, contentType: 'application/octet-stream',
+        contentDisposition: 'attachment; filename="' + url.split('/').pop() + '"', body: 'x' }));
+    const folders = new Map([[a, 'Week 1'], [b, 'Week 1/Sub']]);
+    const result = await env.api.downloadSingleBundledZipFromUrls(null, [a, b, c], [], folders);
+    assert.equal(result.ok, true);
+    assert.deepEqual(readZipEntries(await savedZipBuffer(env.saved)).map((e) => e.name), ['Week 1/a.pdf', 'Week 1/Sub/a.pdf', 'c.txt']);
+});
+
 test('course activity entries go into the ZIP first, in their folders, with no file URLs', async () => {
     const env = loadZipOnly(async (url) => response({ url, contentType: 'text/plain', contentDisposition: 'attachment; filename="notes.txt"', body: 'notes' }));
     const extra = [
@@ -223,4 +251,15 @@ test('course activity entries go into the ZIP first, in their folders, with no f
     const both = await env.api.downloadSingleBundledZipFromUrls(null, [LEARN + '/content/enforced/1/notes.txt'], extra);
     assert.equal(both.fileCount, 3);
     assert.deepEqual(readZipEntries(await savedZipBuffer(env.saved, 1)).map((e) => e.name), [extra[0].path, extra[1].path, 'notes.txt']);
+});
+
+test('Chromium browsers are told to allow multiple downloads; Firefox and single downloads are not', () => {
+    const note = (userAgent, n) => extractFunctions('darkmode.lessons-bulk.js', ['describeMultipleDownloadsNote'], {
+        globals: { navigator: { userAgent } }
+    }).api.describeMultipleDownloadsNote(n);
+    const chrome = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+    const firefox = 'Mozilla/5.0 (X11; Linux x86_64; rv:150.0) Gecko/20100101 Firefox/150.0';
+    assert.match(note(chrome, 52), /click Allow/);
+    assert.equal(note(chrome, 1), '');
+    assert.equal(note(firefox, 52), '');
 });

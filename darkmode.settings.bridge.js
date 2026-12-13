@@ -210,6 +210,14 @@
         callDep('removeSmartRoomLinks', [], null);
     }
 
+    function scheduleSmartCourseLinkerScan(root, delayMs) {
+        callDep('scheduleSmartCourseLinkerScan', [root, delayMs], null);
+    }
+
+    function removeSmartCourseLinks() {
+        callDep('removeSmartCourseLinks', [], null);
+    }
+
     function insertContentButtons() {
         callDep('insertContentButtons', [], null);
     }
@@ -244,6 +252,18 @@
 
     function runLessonsBulkDownloadChecks() {
         callDep('runLessonsBulkDownloadChecks', [], null);
+    }
+
+    function runLearnDraftChecks() {
+        callDep('runLearnDraftChecks', [], null);
+    }
+
+    function runLearnPlaceChecks() {
+        callDep('runLearnPlaceChecks', [], null);
+    }
+
+    function stopLearnPlace() {
+        callDep('stopLearnPlace', [], null);
     }
 
     function showContentShortcutOverridesModal() {
@@ -328,6 +348,8 @@
             insertKurserExamDate: insertKurserExamDate,
             scheduleSmartRoomLinkerScan: scheduleSmartRoomLinkerScan,
             removeSmartRoomLinks: removeSmartRoomLinks,
+            scheduleSmartCourseLinkerScan: scheduleSmartCourseLinkerScan,
+            removeSmartCourseLinks: removeSmartCourseLinks,
             insertContentButtons: insertContentButtons,
             startContentButtonBootstrap: startContentButtonBootstrap,
             removeContentButtons: removeContentButtons,
@@ -337,6 +359,9 @@
             insertLibraryNavDropdown: insertLibraryNavDropdown,
             removeLibraryNavDropdown: removeLibraryNavDropdown,
             runLessonsBulkDownloadChecks: runLessonsBulkDownloadChecks,
+            runLearnDraftChecks: runLearnDraftChecks,
+            runLearnPlaceChecks: runLearnPlaceChecks,
+            stopLearnPlace: stopLearnPlace,
             showContentShortcutOverridesModal: showContentShortcutOverridesModal,
             getAccentThemeId: getAccentThemeId,
             getAccentCustomHex: getAccentCustomHex,

@@ -22,8 +22,14 @@ class FakeElement {
             cssText: '',
             setProperty(name, value) { this[name] = String(value); },
             getPropertyValue(name) { return this[name] ?? ''; },
+            removeProperty(name) { delete this[name]; },
             getPropertyPriority() { return ''; }
         };
+        this.rect = { left: 0, right: 0, width: 0, height: 0 };
+    }
+
+    getBoundingClientRect() {
+        return this.rect;
     }
 
     get parentElement() {
@@ -656,4 +662,27 @@ test('test_holds_html_error_and_rate_limit_give_states', async () => {
         departures: [], ok: false, reason: 'quota'
     });
     assert.equal(limited.storage.getItem('dtuDarkModeBusQuotaExhausted') !== null, true);
+});
+
+// D2L folds its own links into More when the bar is full, never the bus widget: at high zoom
+// it stuck out past the window. It hides while it does not fit and comes back when it does.
+test('the bus widget hides while it would stick out of the menu bar', async () => {
+    const storage = makeStorage({
+        [BUS_ENABLED_KEY]: 'true',
+        [BUS_CONFIG_KEY]: JSON.stringify({ campuses: ['lyngby'], stopIds: ['6015'], lines: [{ line: '150S', directions: ['*'] }] })
+    });
+    const { api, document } = loadBusModule({ storage, runtime: { LIVE_TRANSIT_API_BASE: 'https://proxy.invalid' } });
+    const nav = new FakeElement('div');
+    nav.className = 'd2l-navigation-s-main-wrapper';
+    nav.rect = { left: 0, right: 771, width: 771, height: 40 };
+    document.body.appendChild(nav);
+    api.insertBusDisplay();
+    const container = nav.querySelector('.dtu-bus-departures');
+    container.rect = { left: 747, right: 839, width: 92, height: 40 };
+    api.insertBusDisplay();
+    assert.equal(container.style.display, 'none');
+    nav.rect = { left: 0, right: 1300, width: 1300, height: 40 };
+    container.rect = { left: 965, right: 1288, width: 323, height: 40 };
+    api.insertBusDisplay();
+    assert.equal(container.style.display, undefined);
 });

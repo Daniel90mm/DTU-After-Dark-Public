@@ -432,6 +432,20 @@
         return !!section && section.rows.length > 0 && section.rows[section.rows.length - 1].date < todayIso;
     }
 
+    // The Schedule field lines that place a course: the first line, and each later line
+    // that starts with a period ("Autumn E3A; Spring F4A"). Later prose lines place nothing.
+    function schedulePlacementText(fields) {
+        if (!fields) throw new Error('schedulePlacementText needs the course page fields');
+        return String(fields.scheduleText || '').split('; ').filter(function (line, i) {
+            return i === 0 || PLACEMENT_LINE_RE.test(line);
+        }).join('; ');
+    }
+
+    // The teaching slot codes a course page gives its Schedule field ("Autumn E2B (Thurs 8-12)").
+    function courseScheduleSlots(fields) {
+        return slotCodes(schedulePlacementText(fields));
+    }
+
     // The exams of a kurser.dtu.dk course page, one per period of the page's own
     // catalogue year: autumn and spring from slot codes or season words, 3-week
     // months from the Schedule field's first line, its placement. Later lines are
@@ -441,10 +455,7 @@
     function coursePageExams(code, fields, sections, todayIso) {
         if (!fields || !fields.volume) return [];
         var start = +fields.volume.slice(0, 4);
-        // The first line, and each later line that starts with a period ("Autumn E3A; Spring F4A").
-        var placement = String(fields.scheduleText || '').split('; ').filter(function (line, i) {
-            return i === 0 || PLACEMENT_LINE_RE.test(line);
-        }).join('; ');
+        var placement = schedulePlacementText(fields);
         // When Schedule names a semester it alone places the course: an exam slot from the
         // other semester is the re-exam ("E4A, F4A, Oral re-exam", 22111). Off the normal
         // schedule, the exam slots place it.
@@ -673,6 +684,168 @@
         return out.sort(function (a, b) { return a.days - b.days || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0); });
     }
 
+    // ===== Fits your plan (kurser.dtu.dk) =====
+
+    // The plan snapshot is what the Study Planner page hands to kurser.dtu.dk: the courses
+    // planned in each period (with a 3-week course's month) and the courses in the planner
+    // basket (with the slot text its own page shows). It holds no exam dates: a kurser page
+    // reads each compared course's own page and DTU's exam table afresh, so a moved exam
+    // is compared at its new day, not the day it had when the snapshot was saved.
+    var PLAN_COURSE_CODE_RE = /^[0-9]{2}[0-9A-Z]{3}$/;
+    var PLAN_SEASONS = { E: true, F: true, J: true, S: true };
+
+    function validSlotCodes(values) {
+        var out = [];
+        (Array.isArray(values) ? values : []).forEach(function (code) {
+            if (/^[EF][1-7][AB]?$/.test(String(code || '')) && out.indexOf(code) < 0) out.push(code);
+        });
+        return out;
+    }
+
+    function planName(entry) {
+        return entry && typeof entry.name === 'string' ? entry.name : '';
+    }
+
+    // A stored snapshot, validated entry by entry. Corrupt or half-written storage is a
+    // user state, not a code fault, so bad entries are skipped instead of throwing.
+    function normalizePlanSnapshot(value) {
+        var out = { planned: [], basket: [] };
+        if (!value || typeof value !== 'object') return out;
+        var seenPlanned = {};
+        (Array.isArray(value.planned) ? value.planned : []).forEach(function (e) {
+            if (!e || !PLAN_COURSE_CODE_RE.test(String(e.code || ''))) return;
+            if (!PLAN_SEASONS[e.season] || !/^\d{4}$/.test(String(e.year || ''))) return;
+            var key = e.code + '|' + e.season + '|' + e.year;
+            if (seenPlanned[key]) return;
+            seenPlanned[key] = true;
+            out.planned.push({
+                code: e.code, name: planName(e), season: e.season, year: +e.year,
+                month: [1, 6, 7, 8].indexOf(e.month) >= 0 ? e.month : null
+            });
+        });
+        var seenBasket = {};
+        (Array.isArray(value.basket) ? value.basket : []).forEach(function (e) {
+            if (!e || !PLAN_COURSE_CODE_RE.test(String(e.code || '')) || seenBasket[e.code]) return;
+            seenBasket[e.code] = true;
+            var seasons = [];
+            (Array.isArray(e.seasons) ? e.seasons : []).forEach(function (season) {
+                if (PLAN_SEASONS[season] && seasons.indexOf(season) < 0) seasons.push(season);
+            });
+            out.basket.push({ code: e.code, name: planName(e), seasons: seasons, scheduleSlots: validSlotCodes(e.scheduleSlots) });
+        });
+        return out;
+    }
+
+    // The snapshot from what the planner page parsed: planned entries carry their period
+    // (season and year, and the month for a 3-week course) and basket entries the slot
+    // text the basket item shows. Courses the planner made up (a thesis, an exchange
+    // semester) have no course code and are left out.
+    function buildPlanSnapshot(planned, basket) {
+        if (!Array.isArray(planned) || !Array.isArray(basket)) throw new Error('buildPlanSnapshot needs planned and basket arrays');
+        return normalizePlanSnapshot({
+            planned: planned.map(function (e) {
+                var period = (e && e.period) || e || {};
+                return { code: e && e.code, name: planName(e), season: period.season, year: period.year, month: e && e.month };
+            }),
+            basket: basket.map(function (e) {
+                return {
+                    code: e && e.code, name: planName(e), seasons: e && e.seasons,
+                    scheduleSlots: e && typeof e.slot === 'string' ? slotCodes(e.slot) : e && e.scheduleSlots
+                };
+            })
+        });
+    }
+
+    // The label coursePageExams gives a planned period ("Autumn 2026", "June 2027"), or
+    // null when the period does not name one (a summer course with no month).
+    function planPeriodLabel(entry) {
+        if (!entry || !PLAN_SEASONS[entry.season]) return null;
+        if (entry.season === 'E') return 'Autumn ' + entry.year;
+        if (entry.season === 'F') return 'Spring ' + entry.year;
+        if (entry.season === 'J') return 'January ' + entry.year;
+        return MONTH_NAMES[entry.month] ? MONTH_NAMES[entry.month] + ' ' + entry.year : null;
+    }
+
+    // How a course being viewed fits the plan: schedule lines for a shared teaching slot
+    // and, per exam of the viewed course, a line for a planned or basket exam on the same
+    // day or one day away. Candidates are { code, kind ('planned' or 'basket'), fields,
+    // period or label }; fields is the candidate course page's parsed fields, or null when
+    // it could not be read (a basket candidate then still compares by its saved slot text).
+    // The viewed course itself is never compared with itself, and a candidate counts only
+    // in the period it is planned (or being weighed) for, never at its other period's exam.
+    function planFitLines(input, candidates, sections, todayIso) {
+        if (!input || !PLAN_COURSE_CODE_RE.test(String(input.code || ''))) throw new Error('planFitLines needs the code of the course being viewed');
+        if (!Array.isArray(candidates)) throw new Error('planFitLines needs a candidate array');
+        var thisSlots = input.fields ? courseScheduleSlots(input.fields) : [];
+        // A slot is shared only in the same term: the page's catalogue year places the
+        // viewed course in autumn of its first year and spring of its second, so a plan
+        // course from another year (taken in 2024, or planned for 2028) shares nothing.
+        var pageYear = input.fields ? +String(input.fields.volume || '').slice(0, 4) : NaN;
+        function sameTerm(period) {
+            if (!period || !pageYear) return false;
+            return (period.season === 'E' && +period.year === pageYear) || (period.season === 'F' && +period.year === pageYear + 1);
+        }
+        var hits = [];
+        var seenHits = {};
+        candidates.forEach(function (c) {
+            if (!c || c.code === input.code) return;
+            var kind = c.kind === 'basket' ? 'basket' : 'planned';
+            var key = kind + '|' + c.code;
+            if (seenHits[key] || !sameTerm(c.period || c)) return;
+            var slots = c.fields ? courseScheduleSlots(c.fields) : (kind === 'basket' ? validSlotCodes(c.scheduleSlots) : []);
+            if (!slots.some(function (slot) { return thisSlots.indexOf(slot) >= 0; })) return;
+            seenHits[key] = true;
+            hits.push({ code: c.code, kind: kind });
+        });
+        hits.sort(function (a, b) {
+            if (a.kind !== b.kind) return a.kind === 'planned' ? -1 : 1;
+            return a.code < b.code ? -1 : 1;
+        });
+        var schedule = hits.map(function (hit) {
+            return 'Same slot as ' + hit.code + (hit.kind === 'basket' ? ' in your basket.' : ' in your plan.');
+        });
+        var exams = [];
+        (input.exams || []).forEach(function (exam) {
+            if (!exam || !exam.result || !exam.result.date) return;
+            var pool = [];
+            var seenPool = {};
+            candidates.forEach(function (c) {
+                if (!c || c.code === input.code || !c.fields || seenPool[c.code]) return;
+                var label = c.label || planPeriodLabel(c.period || c);
+                var period = c.period || c;
+                var candExams = coursePageExams(c.code, c.fields, sections, todayIso);
+                var picked = [];
+                if (label) {
+                    candExams.forEach(function (e) { if (e.label === label && e.result.date) picked.push(e); });
+                } else if (period.season === 'S') {
+                    // A basket course weighed for the summer period has no month yet; its
+                    // own page places it in one, and coursePageExams returns that exam.
+                    candExams.forEach(function (e) {
+                        if (e.result.date && /^(June|July|August) /.test(e.label)) picked.push(e);
+                    });
+                }
+                if (!picked.length) return;
+                seenPool[c.code] = true;
+                picked.forEach(function (e) {
+                    pool.push({ code: c.code, kind: c.kind === 'basket' ? 'basket' : 'planned', date: e.result.date, endDate: null });
+                });
+            });
+            var near = nearbyExams({ code: input.code, date: exam.result.date, endDate: null }, pool);
+            if (!near.length) return;
+            var lines = near.map(function (n) {
+                var cand = pool.filter(function (p) { return p.code === n.code; })[0];
+                if (n.days === 0) {
+                    return cand.kind === 'basket' ? 'Same day as ' + n.code + ' in your basket.' : 'Same day as your ' + n.code + ' exam.';
+                }
+                var after = dayNumber(exam.result.date) > dayNumber(cand.date);
+                if (cand.kind === 'basket') return 'Exam 1 day ' + (after ? 'after ' : 'before ') + n.code + ' in your basket.';
+                return 'Exam 1 day ' + (after ? 'after your ' : 'before your ') + n.code + ' exam.';
+            });
+            exams.push({ label: exam.label, lines: lines });
+        });
+        return { schedule: schedule, exams: exams };
+    }
+
     // The exam export as iCalendar text; the format lives in darkmode.ics.js, shared with the
     // DTU Learn deadlines export.
     function buildExamCalendar(events, stamp) {
@@ -706,7 +879,12 @@
             buildExamCalendar: buildExamCalendar,
             basketPeriods: basketPeriods,
             periodLabel: periodLabel,
-            nearbyExams: nearbyExams
+            nearbyExams: nearbyExams,
+            courseScheduleSlots: courseScheduleSlots,
+            buildPlanSnapshot: buildPlanSnapshot,
+            normalizePlanSnapshot: normalizePlanSnapshot,
+            planPeriodLabel: planPeriodLabel,
+            planFitLines: planFitLines
         };
     } catch (eCore) { }
 })();

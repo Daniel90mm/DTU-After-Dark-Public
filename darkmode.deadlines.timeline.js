@@ -354,6 +354,14 @@
             '.dtu-deadline-timeline-date-mark.is-lane-1{top:45px;}',
             '.dtu-deadline-timeline-bar::after,.dtu-deadline-timeline-date-mark::after{content:"";position:absolute;background:transparent;}',
             '.dtu-deadline-timeline-bar::after{inset:-9px -6px;}',
+            // Windows high contrast drops background colours, which would erase the bars,
+            // the Today line and pill and the diamonds. Paint them in the theme's own colours.
+            '@media (forced-colors: active){' +
+                '.dtu-deadline-timeline-bar,.dtu-deadline-timeline-today,.dtu-deadline-timeline-date-mark::before{forced-color-adjust:none;background:Highlight;}' +
+                '.dtu-deadline-timeline-bar.is-soft{background:Canvas;box-shadow:inset 0 0 0 1.5px Highlight;}' +
+                '.dtu-deadline-timeline-today-label{forced-color-adjust:none;background:Highlight;color:HighlightText;}' +
+                '.dtu-deadline-period-band,.dtu-deadline-timeline-tick{forced-color-adjust:none;background:GrayText;}' +
+            '}',
             '.dtu-deadline-timeline-date-mark::after{inset:-6px;}',
             // The label sits over the Today line on its own patch of surface, so the line never strikes through text.
             '.dtu-deadline-mark-label{position:absolute;z-index:5;margin-left:-3px;padding:0 3px;background:var(--deadline-surface);font-size:11px;line-height:14px;color:var(--deadline-muted);white-space:nowrap;pointer-events:none;}',
@@ -635,6 +643,8 @@
         buildDeadlineTimelineAxis: buildDeadlineTimelineAxis,
         selectDeadlineTimelineRows: selectDeadlineTimelineRows,
         formatDeadlineDayMonth: formatDeadlineDayMonth,
+        // Shared with darkmode.due-date-labels.js, which puts this wording next to due dates in D2L lists.
+        formatDeadlinePeriodStatus: formatDeadlinePeriodStatus,
         ensureDeadlinesTimelineStyles: ensureDeadlinesTimelineStyles,
         createDeadlinesTimeline: createDeadlinesTimeline
     };

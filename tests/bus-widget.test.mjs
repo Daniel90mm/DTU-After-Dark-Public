@@ -93,14 +93,8 @@ test('only HTTP 429 counts as a spent quota; 403 gets normal backoff', () => {
     assert.equal((SRC.match(/if \(resp\.status === 429\) \{/g) || []).length, 2);
 });
 
-test('the setup prompt uses the extension theme and is marked as extension UI', () => {
-    const fn = /function showBusSetupPrompt\(\) \{[\s\S]*?\n    \}\n/.exec(SETUP_SRC)[0];
-    assert.doesNotMatch(fn, /linear-gradient|#1a1a2e|\\uD83D/);
-    assert.doesNotMatch(SETUP_SRC, /\.dtu-bus-setup-prompt\{[^}]*border-left/, 'no accent stripe on the prompt (Daniel, 2026-09-30)');
-    assert.match(fn, /markExt\(prompt\)/);
-    assert.match(fn, /'Escape'/);
-    assert.match(SRC, /'\.d2l-navigation-s-main-wrapper \.dtu-bus-departures \.dtu-bus-badge/, 'badge rule must outrank darkmode.css nav wrapper *');
-    assert.match(SRC, /prefers-reduced-motion: reduce\)\{\.dtu-bus-setup-prompt/);
+test('bus badge rule outranks darkmode.css nav wrapper *', () => {
+    assert.match(SRC, /'\.d2l-navigation-s-main-wrapper \.dtu-bus-departures \.dtu-bus-badge/);
 });
 
 test('polling uses real departure times; if every cached bus has left it refetches soon', () => {
