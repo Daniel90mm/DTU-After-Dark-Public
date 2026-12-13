@@ -44,6 +44,8 @@ function makeApi({ enabled = true, stored = {}, hostname = 'example.invalid', pa
         DTUAfterDarkStorage: storage,
         DTUAfterDarkFeatureFlags: flags,
         Event: FakeEvent,
+        // The test DOM cannot parse HTML: the fake body keeps the string and the fake editor writes it back.
+        DOMParser: class { parseFromString(html) { return { body: { querySelectorAll: () => [], tagName: 'BODY', childNodes: [{ html: String(html) }] } }; } },
         location: { hostname, pathname, search: '?ou=123&token=secret-token', href: 'https://example.invalid/' }
     });
     return { api, stored, sets };
@@ -240,6 +242,7 @@ test('reading and writing editor surfaces, with an input event after a restore',
 
     const editable = fakeEl();
     editable.innerHTML = '';
+    editable.replaceChildren = (...nodes) => { editable.innerHTML = nodes.map((n) => n.html).join(''); };
     api.writeSurfaceValue({ el: editable, kind: 'editable' }, { text: 'a<b>\n\nsecond' });
     assert.equal(editable.innerHTML, '<p>a&lt;b&gt;</p><p>second</p>');
 });

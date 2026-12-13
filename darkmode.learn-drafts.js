@@ -166,14 +166,19 @@
         return rootEl;
     }
 
-    function sanitizedDraftHtml(html, ownerDocument) {
-        if (!ownerDocument || typeof ownerDocument.createElement !== 'function') {
-            throw new Error('restoring a rich draft needs a document that can build elements');
-        }
-        var box = ownerDocument.createElement('div');
-        box.innerHTML = String(html == null ? '' : html);
-        sanitizeDraftElement(box);
-        return box.innerHTML;
+    // DOMParser builds an inert document (no script runs, no picture loads), so a saved draft is cleaned before any of it
+    // touches the page, and the editor gets nodes, not an innerHTML assignment.
+    function sanitizedDraftNodes(html, ownerDocument) {
+        var view = ownerDocument && ownerDocument.defaultView;
+        var Parser = (view && view.DOMParser) || (typeof DOMParser === 'function' ? DOMParser : null);
+        if (!Parser) throw new Error('restoring a rich draft needs a DOMParser');
+        var body = new Parser().parseFromString(String(html == null ? '' : html), 'text/html').body;
+        sanitizeDraftElement(body);
+        return Array.prototype.slice.call(body.childNodes);
+    }
+
+    function setSurfaceHtml(el, html) {
+        el.replaceChildren.apply(el, sanitizedDraftNodes(html, el.ownerDocument || null));
     }
 
     function isExcludedDraftPath(pathname) {
@@ -416,9 +421,9 @@
         if (surface.kind === 'textarea') {
             el.value = String((draft && draft.text) || '');
         } else if (draft && draft.html) {
-            el.innerHTML = sanitizedDraftHtml(draft.html, el.ownerDocument || document);
+            setSurfaceHtml(el, draft.html);
         } else {
-            el.innerHTML = htmlFromDraftText((draft && draft.text) || '');
+            setSurfaceHtml(el, htmlFromDraftText((draft && draft.text) || ''));
         }
         dispatchSurfaceInput(el);
     }
