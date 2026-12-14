@@ -125,6 +125,7 @@
 !/scripts/build-chrome.ps1
 !/scripts/build-firefox.ps1
 !/scripts/build.mjs
+!/scripts/publish-stores.mjs
 !/scripts/crawl-course-prerequisites.mjs
 !/scripts/build-course-map-data.mjs
 !/scripts/build-literature-data.mjs

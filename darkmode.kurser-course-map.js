@@ -251,7 +251,10 @@
     // either field are recommended groups (see proseGroups): listed, so drawn,
     // but never claimed as required. Empty parts are left out. Used by the
     // live page and by scripts/build-course-map-data.mjs.
+    // Null when neither field was found: nothing was read, so the caller
+    // keeps the bundled entry instead of an empty one.
     function entryFromFields(academic, mandatory, isKnown) {
+        if (!academic && !mandatory) return null;
         var entry = {};
         var a = academic ? parseCoursePrerequisites(academic.text, academic.links, isKnown) : null;
         var r = mandatory ? parseCoursePrerequisites(mandatory.text, mandatory.links, isKnown) : null;
@@ -1144,6 +1147,10 @@
         }
         var pageCode = getCode();
         if (!pageCode || document.querySelector('[data-dtu-course-map]')) return;
+        // The unified observer calls this while the page still streams in; a
+        // half-parsed table has no prerequisites row yet (34064 showed "No
+        // prerequisites listed", 2026-12-14). The DOMContentLoaded run adds it.
+        if (document.readyState === 'loading') return;
         ensureStyles(STYLE_ID, CSS);
         // A row of its own under Academic prerequisites (or under the ECTS
         // row when a course lists none), so the prerequisite text stays whole.

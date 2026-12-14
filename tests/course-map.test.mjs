@@ -307,3 +307,10 @@ test('bracketed alternatives and the same alternatives written twice are one gro
     assert.deepEqual(entry('41046 / 41015 / 41659 41020 , material science like 41046/41015/41650, project as for example 41020 or bachelor project'),
         { g: [['41015', '41046', '41650', '41659'], ['41020']] });
 });
+
+test('no prerequisite field found gives no live entry, so the bundled data is kept', () => {
+    assert.equal(api.entryFromFields(null, null), null);
+    const data = { '34064': { n: 'Waveguide optics', g: [['10036', '31400', '34020', '34021']] } };
+    const counts = api.courseMapCounts(data, api.buildFollowerIndex(data), '34064', api.entryFromFields(null, null));
+    assert.equal(counts.before, 4);
+});

@@ -52,6 +52,12 @@ DTU After Dark is unofficial and is not affiliated with or endorsed by DTU or an
 5. Library panel: live occupancy, today against a usual day, and events.
 6. Settings: Light, Dark or Auto, accent colours, and one switch per feature.
 
+## Version 9.3.1 release notes
+
+- Course map on kurser.dtu.dk: on a slow page load it could say "No prerequisites listed" for a course that lists some. It now reads the page once it has finished loading.
+- Saved drafts are restored in a safer way (Chrome; the Firefox version already had this).
+- No new permissions.
+
 ## Version 9.3.0 release notes
 
 - Quiz pages: an active quiz no longer makes Firefox say the extension is slowing it down. The chosen answer is a dark row you can read, a struck-out answer gets a clear red line, and the question number tiles and the line under the title are on the page colour. A built-in safety stops the extension from restyling a page if it ever starts repainting the same thing over and over.
