@@ -654,14 +654,38 @@
         return ranges.some(function (range) { return start < range.end && end > range.start; });
     }
 
+    // Auditorium numbers are unique on the Lyngby campus, so "auditorium A081" or "room A083" names a place
+    // without a building (Daniel, 2026-12-15, 02451 survey). Numbers and buildings from MazeMap's
+    // "AUDITORIUM nn" places, 2026-12-15. The room is sent as "A81" so the resolver looks up the auditorium,
+    // not a room 081 in the same building.
+    var AUDITORIUM_BUILDINGS = {
+        11: '308', 12: '308', 13: '308', 21: '341', 22: '341', 23: '341',
+        32: '306', 33: '306', 34: '306', 35: '306',
+        41: '303A', 42: '303A', 43: '303A', 44: '303A', 45: '303A', 46: '303A', 47: '303A', 48: '303A', 49: '303A',
+        53: '208', 54: '208', 71: '421', 72: '421', 73: '421', 74: '421', 81: '116', 82: '116', 83: '116', 91: '372'
+    };
+    var AUDITORIUM_ONLY_SOURCE = '\\b(?:auditori(?:um|et)|aud\\.?)\\s*A?0*([1-9][0-9])\\b|\\b(?:room|lokale|rum)\\s+A0?([1-9][0-9])\\b';
+
+    function isRoomishText(value) {
+        var v = String(value || '');
+        if (new RegExp(AUDITORIUM_ONLY_SOURCE, 'i').test(v)) return true;
+        return /\d{3}/.test(v) && /(bygning|building|auditorium|\baud\b|\bB\s*[.\s]*\d{3}|\b\d{3}\s*[.\-]\s*\d)/i.test(v);
+    }
+
     function getSmartRoomMatches(text) {
         var value = String(text || '');
         if (!value) return [];
-        if (!/\d{3}/.test(value)) return [];
-        if (!/(bygning|building|auditorium|\baud\b|\bB\s*[.\s]*\d{3}|\b\d{3}\s*[.\-]\s*\d)/i.test(value)) return [];
+        if (!isRoomishText(value)) return [];
 
         var matches = [];
         var match;
+
+        var reAud = new RegExp(AUDITORIUM_ONLY_SOURCE, 'gi');
+        while ((match = reAud.exec(value)) !== null) {
+            var audNo = parseInt(match[1] || match[2], 10);
+            if (!AUDITORIUM_BUILDINGS[audNo]) continue;
+            matches.push({ start: match.index, end: match.index + match[0].length, building: AUDITORIUM_BUILDINGS[audNo], room: 'A' + audNo, text: match[0] });
+        }
 
         var reA = /\b(?:Building|Bygning|B)\s*([0-9]{3}[A-Za-z]?)\s*(?:,|\s)\s*(?:Room|Lokale|Lok\.?|Rum|R|Auditorium|Aud\.?|Seminar(?:\s*Room)?|Group(?:\s*Room)?|Exercise(?:\s*Room)?|AUD|SA)\s*(R?[0-9]{1,2}(?:\.[0-9A-Za-z]{1,3}){1,3}|[0-9]{1,4}[A-Za-z]?)\b/gi;
         while ((match = reA.exec(value)) !== null) {
@@ -982,7 +1006,7 @@
         if (raw.indexOf('data-dtu-course-link') !== -1) return false;
         var roomRuns = shouldRunSmartRoomLinkerInThisWindow();
         var courseRuns = shouldRunSmartCourseLinkerInThisWindow() && !!smartCourseCatalogue;
-        var roomish = /(bygning|building|auditorium|\baud\b|\bB\s*[.\s]*\d{3}|\b\d{3}\s*[.\-]\s*\d)/i.test(raw);
+        var roomish = isRoomishText(raw);
         if (!((roomRuns && roomish) || (courseRuns && hasSmartCourseCandidate(raw)))) return false;
 
         var doc;
@@ -1109,11 +1133,11 @@
                     if (!p || isSmartRoomLinkerSkippableElement(p)) return NodeFilter.FILTER_REJECT;
                     if (smartRoomLinkerSeenTextNodes.has(node)) return NodeFilter.FILTER_REJECT;
                     var v = node.nodeValue || '';
-                    if (!v || v.length < 5 || !/\d{3}/.test(v)) {
+                    if (!v || v.length < 5 || (!/\d{3}/.test(v) && !isRoomishText(v))) {
                         smartRoomLinkerSeenTextNodes.add(node);
                         return NodeFilter.FILTER_REJECT;
                     }
-                    var roomish = /(bygning|building|auditorium|\baud\b|\bB\s*[.\s]*\d{3}|\b\d{3}\s*[.\-]\s*\d)/i.test(v);
+                    var roomish = isRoomishText(v);
                     var courseCandidate = hasSmartCourseCandidate(v);
                     if ((roomRuns && roomish)
                         || (courseRuns && smartCourseCatalogue && courseCandidate)) {

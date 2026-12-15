@@ -52,6 +52,14 @@ DTU After Dark is unofficial and is not affiliated with or endorsed by DTU or an
 5. Library panel: live occupancy, today against a usual day, and events.
 6. Settings: Light, Dark or Auto, accent colours, and one switch per feature.
 
+## Version 9.3.5 release notes
+
+- DTU Learn: no more grey blocks on the dark page. Layout boxes on older pages (surveys, quiz results, self assessments and others) now take the colour of what is under them.
+- Announcements and other course text that a teacher wrote in black are now readable in dark mode; coloured text keeps its colour, made lighter.
+- Room links: "auditorium A081", "room A083" and similar now open MazeMap at the right auditorium, also when no building is written.
+- Firefox: no white bar between the parts of a survey page. Quiz results: question frames and the tick for a correct answer are dark.
+- No new permissions.
+
 ## Version 9.3.4 release notes
 
 - Self assessment pages: the answer you pick is a clean dark row, and the feedback that opens beside it is dark and readable (it was white with light text).

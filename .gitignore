@@ -137,6 +137,7 @@
 /tests/*
 !/tests/lessons-bulk-activity.test.mjs
 !/tests/loop-guard.test.mjs
+!/tests/grey-surface.test.mjs
 !/tests/lessons-bulk-video.test.mjs
 !/tests/lessons-bulk-history.test.mjs
 !/tests/lessons-bulk-pdf-ink.test.mjs

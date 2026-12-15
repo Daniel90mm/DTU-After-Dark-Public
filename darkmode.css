@@ -611,6 +611,18 @@ hr {
   background-color: #404040 !important;
 }
 
+/* A D2L separator hr is height 0 with padding round it (calendar side column: 30px); its background filled the
+   padding as a grey band (2026-12-15). Paint the content box only: a 1px hr drawn by its background keeps its line. */
+hr {
+  background-clip: content-box !important;
+}
+
+/* Locker storage meter: the empty track was a light grey gradient. */
+.dgraphbar2_bar {
+  background-image: none !important;
+  background-color: #404040 !important;
+}
+
 /* Icons - ensure they're visible */
 svg,
 .d2l-icon {
@@ -2860,6 +2872,11 @@ tr.d2l-rowshadeonhover-selected,
 tr.d2l-rowshadeonhover-selected > td {
   background-color: color-mix(in srgb, var(--dtu-ad-accent, #990000) 24%, #1a1a1a) !important;
   color: #e0e0e0 !important;
+}
+
+/* Quiz results: each question header has a 2px #f1f5fb frame, a white outline on the dark page (2026-12-15). */
+.updated-submission-question-header {
+  border-color: #404040 !important;
 }
 
 /* Legacy answer balloon (self assessment feedback, shown when an answer is chosen): D2L draws a white box from

@@ -170,6 +170,12 @@ test('quiz attempt: the chosen answer row is dark and a struck answer has a visi
     assert.match(struck[1], /text-decoration-color:\s*#ff6b6b/);
 });
 
+test('quiz results: question headers have a dark frame, not D2L\'s near-white one', () => {
+    const head = rules().find(([sel]) => sel.includes('.updated-submission-question-header'));
+    assert.ok(head);
+    assert.match(head[1], /border-color:\s*#404040/);
+});
+
 test('legacy answer balloon: the white frame and tail are inverted to dark, the text beside them is not', () => {
     const balloon = rules().find(([sel]) => sel.includes('.d_BL') && sel.includes('img.d_BL_tail'));
     assert.ok(balloon, 'D2L draws the self assessment feedback balloon white, under light text');

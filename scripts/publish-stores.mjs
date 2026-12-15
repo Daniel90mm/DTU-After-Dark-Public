@@ -5,6 +5,8 @@
 //   node scripts/publish-stores.mjs submit [--store=chrome,firefox] [--notes=FILE] [--go]
 //   node scripts/publish-stores.mjs notify
 //   node scripts/publish-stores.mjs cancel-chrome <version> --go   (withdraws that version from Chrome review)
+//   node scripts/publish-stores.mjs queue-chrome --go   (Chrome zip of manifest.json's version waits for the one in review)
+//   node scripts/publish-stores.mjs notify --dry        (what notify and the Chrome queue would do; sends and writes nothing)
 //
 // notify (run by the user timer dtu-store-watch.timer every 30 min): compares each store's state with the last
 // run (~/.local/state/dtu-store-watch.json) and sends Daniel one Telegram message (tg-send) when it changed. A
@@ -168,17 +170,67 @@ function storeLine(store, s) {
     return v ? v.version + ' ' + v.status : 'no versions';
 }
 
+// ----- Chrome queue -----
+// Chrome takes one version in review at a time. A release made while one is pending queues its Chrome zip here
+// (queue-chrome, called by release.mjs --go); notify submits it once the version it waits for is PUBLISHED, and holds it
+// (one Telegram) if that version is rejected, cancelled or replaced. The yes for the release covers the queued submit.
+const QUEUE_FILE = path.join(HOME, '.local/state/dtu-chrome-queue.json');
+const readQueue = () => { try { return JSON.parse(fs.readFileSync(QUEUE_FILE, 'utf8')); } catch (e) { return null; } };
+
+async function queueChrome(version) {
+    const zip = path.join(ROOT, 'dist', 'release-' + version, 'dtu-dark-mode-chrome.zip');
+    if (!fs.existsSync(zip)) fail('missing ' + zip + ' (build the release first)');
+    const zipVersion = JSON.parse(execFileSync('unzip', ['-p', zip, 'manifest.json'], { encoding: 'utf8' })).version;
+    if (zipVersion !== version) fail(path.basename(zip) + ' has version ' + zipVersion + ', expected ' + version);
+    const s = await cwsStatus();
+    if (!s.submitted || s.submitted.state !== 'PENDING_REVIEW') fail('chrome: nothing in review, submit ' + version + ' directly');
+    if (!newer(version, s.submitted.version)) fail('chrome: ' + version + ' is not newer than ' + s.submitted.version + ' in review');
+    const q = readQueue();
+    if (q && q.version !== version) console.log('chrome: replaces queued ' + q.version);
+    const entry = { version, zip, sha: crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex'), waitingFor: s.submitted.version, at: new Date().toISOString() };
+    if (!go) { console.log('chrome: would queue ' + version + ' behind ' + s.submitted.version + '. Add --go.'); return; }
+    fs.mkdirSync(path.dirname(QUEUE_FILE), { recursive: true });
+    fs.writeFileSync(QUEUE_FILE, JSON.stringify(entry, null, 1));
+    console.log('chrome: queued ' + version + ', submits itself when ' + s.submitted.version + ' is published (dtu-store-watch.timer)');
+}
+
+// Returns a line for the Telegram message, or null when nothing happened. dry: say what it would do, change nothing.
+async function runQueue(s, dry) {
+    const q = readQueue();
+    if (!q) return null;
+    if (s.submitted && s.submitted.state === 'PENDING_REVIEW') return null;
+    const live = s.published && s.published.version;
+    if (live === q.waitingFor) {
+        if (!fs.existsSync(q.zip) || crypto.createHash('sha256').update(fs.readFileSync(q.zip)).digest('hex') !== q.sha) {
+            if (!q.held && !dry) fs.writeFileSync(QUEUE_FILE, JSON.stringify({ ...q, held: 'zip changed or missing' }, null, 1));
+            return q.held ? null : 'Chrome: queued ' + q.version + ' NOT submitted: its zip changed or is gone (' + q.zip + ')';
+        }
+        if (dry) return 'Chrome: would submit queued ' + q.version + ' now';
+        await cwsSubmit(q.zip, q.version);
+        fs.rmSync(QUEUE_FILE, { force: true });
+        return 'Chrome: ' + q.waitingFor + ' is live, queued ' + q.version + ' submitted for review';
+    }
+    if (q.held) return null;
+    const why = s.submitted && s.submitted.version === q.waitingFor ? q.waitingFor + ' is ' + s.submitted.state : 'Chrome shows ' + storeLine('chrome', s);
+    if (!dry) fs.writeFileSync(QUEUE_FILE, JSON.stringify({ ...q, held: why }, null, 1));
+    return 'Chrome: queued ' + q.version + ' held (' + why + '). Fix, then release again or delete ' + QUEUE_FILE;
+}
+
 async function notify() {
+    const dry = args.includes('--dry');
     const stateFile = path.join(HOME, '.local/state/dtu-store-watch.json');
     let last = {};
     try { last = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch (e) { }
-    const now = { chrome: storeLine('chrome', await cwsStatus()), firefox: storeLine('firefox', await amoStatus()) };
+    const chromeStatus = await cwsStatus();
+    const now = { chrome: storeLine('chrome', chromeStatus), firefox: storeLine('firefox', await amoStatus()) };
     const changed = Object.keys(now).filter((k) => last[k] !== undefined && last[k] !== now[k]);
+    const queued = await runQueue(chromeStatus, dry);
+    if (dry) { console.log(JSON.stringify(now) + '\nqueue: ' + (queued || 'nothing to do') + ' (dry: nothing sent or written)'); return; }
     fs.mkdirSync(path.dirname(stateFile), { recursive: true });
     fs.writeFileSync(stateFile, JSON.stringify(now));
-    console.log(JSON.stringify(now) + (changed.length ? ' changed: ' + changed.join(',') : ''));
-    if (!changed.length) return;
-    let text = 'DTU After Dark store review:\n' + changed.map((k) => k + ': ' + last[k] + ' -> ' + now[k]).join('\n');
+    console.log(JSON.stringify(now) + (changed.length ? ' changed: ' + changed.join(',') : '') + (queued ? '\n' + queued : ''));
+    if (!changed.length && !queued) return;
+    let text = 'DTU After Dark store review:\n' + changed.map((k) => k + ': ' + last[k] + ' -> ' + now[k]).join('\n') + (queued ? (changed.length ? '\n' : '') + queued : '');
     if (changed.some((k) => /REJECTED|TAKEN DOWN|WARNED|disabled|rejected/i.test(now[k]))) {
         const mails = ['chrome', 'mozilla'].map((from) => {
             try { return execFileSync('tbmail', ['search', '--from', from, '--since', '3d'], { encoding: 'utf8' }).split('\n').filter((l) => /^\s*\d+ /.test(l)).slice(0, 2).join('\n'); } catch (e) { return ''; }
@@ -196,6 +248,7 @@ async function main() {
         if (stores.includes('firefox')) console.log('firefox:', JSON.stringify(await amoStatus()));
         return;
     }
+    if (command === 'queue-chrome') return queueChrome(JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8')).version);
     if (command === 'cancel-chrome') {
         const want = args[1];
         const s = await cwsStatus();
@@ -207,7 +260,7 @@ async function main() {
         console.log('chrome: cancelled, now ' + JSON.stringify(await cwsStatus()));
         return;
     }
-    if (command !== 'submit') fail('usage: publish-stores.mjs status | submit [--store=chrome,firefox] [--notes=FILE] [--go] | cancel-chrome <version> [--go]');
+    if (command !== 'submit') fail('usage: publish-stores.mjs status | submit [--store=chrome,firefox] [--notes=FILE] [--go] | cancel-chrome <version> [--go] | queue-chrome [--go] | notify [--dry]');
     const version = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8')).version;
     const notesFile = opt('notes');
     const notes = notesFile ? fs.readFileSync(notesFile, 'utf8').trim() : null;

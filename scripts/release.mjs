@@ -44,6 +44,25 @@ const notes = notesMatch[1].trim();
 
 const current = JSON.parse(read('manifest.json')).version;
 // Already bumped: the release commit is at HEAD, or under a fix made while finishing a failed --go run.
+// What this release ships: every commit since the last release on the public mirror. Read it before --go: on
+// 2026-12-15 a release carried work Daniel had paused for his own review.
+if (spawnSync('git', ['-C', ROOT, 'fetch', '-q', 'public'], { timeout: 30000 }).status !== 0) console.log('(could not fetch public: "ships since" uses the last fetched public/main)');
+const lastPub = (git(['log', '-1', '--format=%s', 'public/main']).match(/^Release (\d+\.\d+\.\d+)/) || [])[1];
+const lastPubCommit = lastPub && git(['log', '-1', '--format=%H', '--grep=^Release ' + lastPub.replace(/\./g, '\\.') + ':', 'main']);
+step('ships since ' + (lastPub || '?'));
+console.log(lastPubCommit ? git(['log', '--oneline', '--no-merges', lastPubCommit + '..HEAD']) : 'unknown: no "Release ' + lastPub + ':" commit on main');
+
+// Store state first: Chrome takes one version in review at a time, and finding that out after 4.5 min of checks wastes them.
+step('stores now');
+const storeState = run('node', ['scripts/publish-stores.mjs', 'status']);
+const chromeNow = JSON.parse((storeState.match(/^chrome: (.*)$/m) || [])[1] || 'null');
+if (!chromeNow) fail('could not read the Chrome state:\n' + storeState.slice(-800));
+console.log('chrome: ' + (chromeNow.published ? chromeNow.published.version + ' published' : 'nothing published') + (chromeNow.submitted ? ', ' + chromeNow.submitted.version + ' ' + chromeNow.submitted.state : ''));
+// Chrome busy with another version: Firefox and the pushes go now, Chrome's zip is queued and submits itself once
+// that version is published (publish-stores.mjs queue-chrome; dtu-store-watch.timer runs the queue and says so).
+const chromeQueued = !!(chromeNow.submitted && chromeNow.submitted.state === 'PENDING_REVIEW' && chromeNow.submitted.version !== version);
+if (chromeQueued) console.log('chrome: ' + chromeNow.submitted.version + ' is in review, so ' + version + ' will be queued for Chrome; Firefox goes now');
+
 const headIsRelease = git(['log', '-1', '--format=%s']).startsWith('Release ' + version + ':') || current === version;
 if (!headIsRelease) {
     step('version ' + current + ' to ' + version);
@@ -65,29 +84,52 @@ fs.mkdirSync(relDir, { recursive: true });
 for (const b of ['chrome', 'firefox']) fs.copyFileSync(path.join(ROOT, 'dist', 'dtu-dark-mode-' + b + '.zip'), path.join(relDir, 'dtu-dark-mode-' + b + '.zip'));
 console.log(run('sha256sum', [path.join(relDir, 'dtu-dark-mode-chrome.zip'), path.join(relDir, 'dtu-dark-mode-firefox.zip')]).trim());
 
-step('unit suite');
-const testFiles = fs.readdirSync(path.join(ROOT, 'tests')).filter((f) => f.endsWith('.test.mjs')).map((f) => 'tests/' + f);
-console.log(run('node', ['--test', ...testFiles]).match(/ℹ (tests|pass|fail) \d+/g).join(', '));
-step('public-boundary audit');
-console.log(run('node', ['scripts/audit-public-boundary.mjs']).trim().split('\n').pop());
-step('check-load');
-console.log(run('node', ['.dtu-dev/check-load.mjs']).trim().split('\n').pop());
-step('kurser archive replay, dark and light');
-// Both modes at once, as the replay's own docs advise (about 4 min instead of 7).
-const replays = ['dark', 'light'].map((mode) => new Promise((resolve) => {
-    const p = spawn('node', ['.dtu-dev/replay-kurser-archive.mjs', '--mode=' + mode], { cwd: ROOT });
-    const child = { stdout: '', stderr: '', status: null };
-    p.stdout.on('data', (d) => { child.stdout = (child.stdout + d).slice(-20000); });
-    p.stderr.on('data', (d) => { child.stderr = (child.stderr + d).slice(-20000); });
-    p.on('close', (code) => { child.status = code; resolve({ mode, child }); });
-}));
-for (const { mode, child } of await Promise.all(replays)) {
-    if (child.status !== 0) fail('replay ' + mode + ' exited ' + child.status + '\n' + (child.stdout + child.stderr).slice(-2000));
-    const rows = fs.readFileSync(path.join(ROOT, '.dtu-dev/out/replay-kurser-' + mode + '.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    const errors = rows.filter((r) => r.errors.length).length;
-    const light = mode === 'dark' ? rows.filter((r) => (r.light || []).length).length : 0;
-    console.log(mode + ': ' + rows.length + ' pages, ' + errors + ' with errors' + (mode === 'dark' ? ', ' + light + ' with light boxes' : '') + ', course map on ' + rows.filter((r) => r.features.courseMap).length);
-    if (errors || light) fail('replay ' + mode + ' found problems: .dtu-dev/out/replay-kurser-' + mode + '.jsonl');
+// Checks are skipped when they already passed on exactly this tree (working tree, version bump included): a rerun
+// after a store or push failure does not wait 4.5 min again. Files outside git (.dtu-dev probes, fixtures) are not
+// in the key; after changing those, delete dist/release-<version>/checks-passed.json.
+const workTree = (() => {
+    const idx = path.join(os.tmpdir(), 'dtu-release-tree-' + process.pid + '.index');
+    const env = { ...process.env, GIT_INDEX_FILE: idx };
+    execFileSync('git', ['-C', ROOT, 'read-tree', 'HEAD'], { env });
+    execFileSync('git', ['-C', ROOT, 'add', '-u'], { env });
+    const t = execFileSync('git', ['-C', ROOT, 'write-tree'], { encoding: 'utf8', env }).trim();
+    fs.rmSync(idx, { force: true });
+    return t;
+})();
+const passedFile = path.join(relDir, 'checks-passed.json');
+const passed = fs.existsSync(passedFile) ? JSON.parse(fs.readFileSync(passedFile, 'utf8')) : null;
+if (passed && passed.tree === workTree) {
+    step('checks: passed on this tree at ' + passed.at + ', not run again');
+    console.log(passed.lines.join('\n'));
+} else {
+    fs.rmSync(passedFile, { force: true });
+    const lines = [];
+    const say = (s) => { lines.push(s); console.log(s); };
+    step('unit suite');
+    const testFiles = fs.readdirSync(path.join(ROOT, 'tests')).filter((f) => f.endsWith('.test.mjs')).map((f) => 'tests/' + f);
+    say(run('node', ['--test', ...testFiles]).match(/ℹ (tests|pass|fail) \d+/g).join(', '));
+    step('public-boundary audit');
+    say(run('node', ['scripts/audit-public-boundary.mjs']).trim().split('\n').pop());
+    step('check-load');
+    say(run('node', ['.dtu-dev/check-load.mjs']).trim().split('\n').pop());
+    step('kurser archive replay, dark and light');
+    // Both modes at once, as the replay's own docs advise (about 4 min instead of 7).
+    const replays = ['dark', 'light'].map((mode) => new Promise((resolve) => {
+        const p = spawn('node', ['.dtu-dev/replay-kurser-archive.mjs', '--mode=' + mode], { cwd: ROOT });
+        const child = { stdout: '', stderr: '', status: null };
+        p.stdout.on('data', (d) => { child.stdout = (child.stdout + d).slice(-20000); });
+        p.stderr.on('data', (d) => { child.stderr = (child.stderr + d).slice(-20000); });
+        p.on('close', (code) => { child.status = code; resolve({ mode, child }); });
+    }));
+    for (const { mode, child } of await Promise.all(replays)) {
+        if (child.status !== 0) fail('replay ' + mode + ' exited ' + child.status + '\n' + (child.stdout + child.stderr).slice(-2000));
+        const rows = fs.readFileSync(path.join(ROOT, '.dtu-dev/out/replay-kurser-' + mode + '.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+        const errors = rows.filter((r) => r.errors.length).length;
+        const light = mode === 'dark' ? rows.filter((r) => (r.light || []).length).length : 0;
+        say(mode + ': ' + rows.length + ' pages, ' + errors + ' with errors' + (mode === 'dark' ? ', ' + light + ' with light boxes' : '') + ', course map on ' + rows.filter((r) => r.features.courseMap).length);
+        if (errors || light) fail('replay ' + mode + ' found problems: .dtu-dev/out/replay-kurser-' + mode + '.jsonl');
+    }
+    fs.writeFileSync(passedFile, JSON.stringify({ tree: workTree, at: new Date().toISOString(), lines }, null, 1));
 }
 
 if (!headIsRelease) {
@@ -101,7 +143,8 @@ if (!headIsRelease) {
 const notesFile = path.join(os.tmpdir(), 'dtu-release-notes-' + version + '.txt');
 fs.writeFileSync(notesFile, notes + '\n');
 step('stores' + (go ? '' : ' (dry run)'));
-console.log(run('node', ['scripts/publish-stores.mjs', 'submit', '--notes=' + notesFile, ...(go ? ['--go'] : [])]).trim());
+console.log(run('node', ['scripts/publish-stores.mjs', 'submit', '--notes=' + notesFile, ...(chromeQueued ? ['--store=firefox'] : []), ...(go ? ['--go'] : [])]).trim());
+if (chromeQueued) console.log(run('node', ['scripts/publish-stores.mjs', 'queue-chrome', ...(go ? ['--go'] : [])]).trim());
 if (!go) { console.log('\nDry run done. Nothing was sent or pushed. Rerun with --go on Daniel\'s yes.'); process.exit(0); }
 
 step('push origin');
@@ -135,5 +178,5 @@ const commit = git(['commit-tree', tree, '-p', 'public/main', '-m', 'Release ' +
 console.log(run('git', ['push', 'public', commit + ':refs/heads/main']).trim());
 run('git', ['fetch', 'public']);
 if (git(['rev-parse', 'public/main^{tree}']) !== tree) fail('public/main does not hold the tree that was tested');
-console.log('\nRelease ' + version + ' submitted to both stores and pushed (origin ' + git(['rev-parse', '--short', 'main']) + ', public ' + commit.slice(0, 7) + ').');
+console.log('\nRelease ' + version + (chromeQueued ? ' submitted to Firefox, queued for Chrome,' : ' submitted to both stores') + ' and pushed (origin ' + git(['rev-parse', '--short', 'main']) + ', public ' + commit.slice(0, 7) + ').');
 console.log('Next: node scripts/publish-stores.mjs status until both reviews pass.');

@@ -159,3 +159,13 @@ test('a failed MazeMap request is not cached for 12 h; a real "not found" is', (
     const src = readSource('darkmode.smart-room-linker.js');
     assert.match(src, /if \(out\.ok \|\| out\.error === 'not_found' \|\| \/\^invalid_\/\.test\(out\.error\)\) mazemapResolveCache\[key\] = out;/);
 });
+
+test('links an auditorium written without its building (numbers are unique on campus)', () => {
+    assert.deepEqual(rooms('In-person (auditorium A081)'), ['116/A81']);
+    assert.deepEqual(rooms('In-person (room A083, i.e. streaming)'), ['116/A83']);
+    assert.deepEqual(rooms('Lecture in Auditorium 41'), ['303A/A41']);
+    assert.deepEqual(rooms('Aud. 12 at 13:00'), ['308/A12']);
+    assert.deepEqual(rooms('room A099 and auditorium 116'), []);
+    assert.deepEqual(rooms('room 83'), []);
+    assert.deepEqual(rooms('Building 341 room 21'), ['341/21']);
+});

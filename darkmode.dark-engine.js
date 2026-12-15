@@ -174,6 +174,80 @@
         });
     }
 
+    // Authored text with its own colour keeps it (htmlBlockStyles skips [style*=color]), so text an author set
+    // black, or dark blue, was black on the dark page: whole announcements read as empty space (12106 news,
+    // 2026-12-15). Text under contrast 3 against the page that is not on a light authored background gets
+    // data-dtu-authored-dark-text and an inline colour: neutral dark text #e0e0e0, coloured text keeps its hue,
+    // lightened. Inline, because legacy pages (announcements) get no style in the html block's shadow root;
+    // light printing takes inline !important colours off like every other.
+    function parseRgb(value) {
+        var m = String(value || '').match(/^rgba?\(\s*(\d+)\D+(\d+)\D+(\d+)(?:\D+([\d.]+))?/i);
+        if (!m) return null;
+        return { r: +m[1], g: +m[2], b: +m[3], a: m[4] == null ? 1 : +m[4] };
+    }
+
+    function relativeLuminance(c) {
+        var f = function (v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+
+    var PAGE_LUMINANCE = relativeLuminance({ r: 26, g: 26, b: 26 });
+
+    function contrastOnPage(c) {
+        return (relativeLuminance(c) + 0.05) / (PAGE_LUMINANCE + 0.05);
+    }
+
+    function liftedTextColor(c) {
+        if (Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b) < 48) return '';
+        for (var t = 0.1; t <= 1; t += 0.1) {
+            var mixed = {
+                r: Math.round(c.r + (255 - c.r) * t),
+                g: Math.round(c.g + (255 - c.g) * t),
+                b: Math.round(c.b + (255 - c.b) * t)
+            };
+            if (contrastOnPage(mixed) >= 4.5) return 'rgb(' + mixed.r + ', ' + mixed.g + ', ' + mixed.b + ')';
+        }
+        return '';
+    }
+
+    var _darkTextChecked = new WeakSet();
+
+    function markAuthoredDarkText(root) {
+        if (!root || !root.querySelectorAll) return;
+        var ownerDocument = root.ownerDocument || (root.nodeType === 9 ? root : null);
+        var view = ownerDocument && ownerDocument.defaultView;
+        if (!view || typeof view.getComputedStyle !== 'function') return;
+        var els;
+        try {
+            els = Array.from(root.querySelectorAll('.d2l-html-block-rendered [style*="color"], .d2l-html-block-rendered font[color]'));
+        } catch (e0) {
+            return;
+        }
+        // Reads first, then writes, as in markAuthoredLightTableCells.
+        var decisions = els.map(function (el) {
+            if (_darkTextChecked.has(el)) return null;
+            _darkTextChecked.add(el);
+            if (el.closest('[data-dtu-authored-light-bg], a')) return null;
+            var color = parseRgb(view.getComputedStyle(el).color);
+            if (!color || color.a < 0.3 || contrastOnPage(color) >= 3) return null;
+            for (var e = el; e && e.nodeType === 1; e = e.parentElement) {
+                var bg = parseRgb(view.getComputedStyle(e).backgroundColor);
+                if (bg && bg.a >= 0.5) {
+                    if (relativeLuminance(bg) > 0.18) return null;
+                    break;
+                }
+                if (e.classList && e.classList.contains('d2l-html-block-rendered')) break;
+            }
+            return { lift: liftedTextColor(color) };
+        });
+        els.forEach(function (el, i) {
+            var d = decisions[i];
+            if (!d) return;
+            el.style.setProperty('color', d.lift || '#e0e0e0', 'important');
+            el.setAttribute('data-dtu-authored-dark-text', '');
+        });
+    }
+
     const EXCLUDED_ELEMENTS = [
         'd2l-image-banner-overlay',
         'd2l-image-banner',
@@ -463,6 +537,7 @@
 
         if (element && element.tagName && element.tagName.toLowerCase() === 'd2l-html-block') {
             markAuthoredLightTableCells(shadowRoot);
+            markAuthoredDarkText(shadowRoot);
         }
 
         try { forceDTULearnAccentInRoot(shadowRoot); } catch (e0) { }
@@ -622,6 +697,7 @@
             if (shadowRoot.host && shadowRoot.host.tagName
                 && shadowRoot.host.tagName.toLowerCase() === 'd2l-html-block') {
                 markAuthoredLightTableCells(shadowRoot);
+                markAuthoredDarkText(shadowRoot);
             }
             try { forceDTULearnAccentInRoot(shadowRoot); } catch (e3) { }
         });
@@ -878,6 +954,18 @@
         article.nav__dropdown
     `;
 
+    var SURFACE_WRAPPERS = '.dco, .dco_c, .dco a.d2l-link, .dco_c a.d2l-link, d2l-icon, .d2l-inline, .d2l-inline a, .d2l-inline a.d2l-link';
+
+    // A homepage widget shows its content in an iframe whose page is painted #1a1a1a; there the grey wrappers are
+    // what makes the widget one grey card, so they keep their grey (Content Browser, course home, 2026-12-15).
+    function isInCardFrame(el) {
+        var view = el.ownerDocument && el.ownerDocument.defaultView;
+        try {
+            var frame = view && view.frameElement;
+            return !!(frame && frame.closest && frame.closest('.d2l-widget'));
+        } catch (eFrame) { return false; }
+    }
+
     var QUIZ_ATTEMPT_WRAPPERS = '.d2l-quiz-question-autosave-container, .d2l-quiz-answer-container, .d2l-quiz-attempt-buttons';
 
     // Page areas that are layout, not cards, on DTU Learn. Both painters call this first, so one rule decides.
@@ -901,7 +989,9 @@
                         || pagePath.indexOf('/d2l/lms/selfassess/user/attempt/') !== -1)
                     && (el.matches('.dco, .dco_c, a[class*="d2l-quiz-status-"], ' + QUIZ_ATTEMPT_WRAPPERS)
                         || (el.closest && el.closest(QUIZ_ATTEMPT_WRAPPERS + ', tr.d2l-quiz-status-questions'))))
-                || (pagePath.indexOf('/d2l/lms/quizzing/user/quiz_summary.d2l') !== -1 && el.matches('.dco, .dco_c'));
+                || (pagePath.indexOf('/d2l/lms/quizzing/user/quiz_summary.d2l') !== -1 && el.matches('.dco, .dco_c'))
+                // Quiz results: the whole results panel was one #2d2d2d block of nested wrappers (Daniel, 2026-12-15).
+                || (pagePath.indexOf('/d2l/lms/quizzing/user/quiz_submissions_attempt.d2l') !== -1 && el.matches('.dco, .dco_c, d2l-icon'));
             var isQuizListRowStructure = pagePath.indexOf('/d2l/lms/quizzing/user/quizzes_list.d2l') !== -1
                 && el.closest
                 && el.closest('#z_b.d2l-table > tbody > tr:not(.d_gh)');
@@ -922,8 +1012,10 @@
                 && surveyAnswerRow.querySelector('.d2l-qc-controls-container input.d2l-radio');
             if (isSurveyAttemptAnswerRowStructure) pageCases.forceSurveyAttemptAnswerRowDark1(surveyAnswerRow);
             var surveyRadioWrapper = el.closest && el.closest('.dco_c');
+            // The wrapper round a written answer spans the page width while its textarea is 729px: painted #2d2d2d it
+            // showed as a grey block right of the box (Daniel, 2026-12-15, 02451 Week 1 survey).
             var isSurveyAttemptRadioStructure = pagePath.indexOf('/d2l/lms/survey/user/attempt/') !== -1
-                && (el.matches('.d2l-radio')
+                && (el.matches('.d2l-radio, .d2l-quiz-textbox-container, .d2l-quiz-textbox-container > .dco_c')
                     || (surveyRadioWrapper && surveyRadioWrapper.querySelector('.d2l-radio')));
             var isQuizSubmissionScoreStructure = pagePath.indexOf('/d2l/lms/quizzing/user/quiz_submissions.d2l') !== -1
                 && el.closest
@@ -1167,6 +1259,22 @@
             var paneFill = pageCases.normalizeInlineStyleValue(el.style.getPropertyValue('background-color'));
             if ((paneFill === 'transparent' || paneFill === 'rgba(0,0,0,0)')
                 && el.style.getPropertyPriority('background-color') === 'important') return;
+            el.style.setProperty('background', 'transparent', 'important');
+            el.style.setProperty('background-color', 'transparent', 'important');
+            el.style.setProperty('background-image', 'none', 'important');
+            if (el.tagName !== 'A') el.style.setProperty('color', '#e0e0e0', 'important');
+            return;
+        }
+        // Legacy D2L wrappers (.dco, .dco_c), inline spans, icons and the links in them are layout, not cards: they
+        // take the colour of the surface under them. Painted #2d2d2d they showed as grey blocks on the black page,
+        // and each page needed its own fix (quiz, self assessment, survey, quiz results; Daniel, 2026-12-15: "it's
+        // the same gray every time"). A real card (widget, dialog, nav bar) is painted by its own selector, and a
+        // wrapper inside it now shows the card's grey.
+        if (el.matches && el.matches(SURFACE_WRAPPERS) && !isInCardFrame(el)) {
+            var wrapperFill = pageCases.normalizeInlineStyleValue(el.style.getPropertyValue('background-color'));
+            if ((wrapperFill === 'transparent' || wrapperFill === 'rgba(0,0,0,0)')
+                && el.style.getPropertyPriority('background-color') === 'important'
+                && (el.tagName === 'A' || pageCases.inlineStyleHasTextColor(el, '#e0e0e0', 'rgb(224,224,224)'))) return;
             el.style.setProperty('background', 'transparent', 'important');
             el.style.setProperty('background-color', 'transparent', 'important');
             el.style.setProperty('background-image', 'none', 'important');
@@ -1537,6 +1645,22 @@
             document.body.style.setProperty('background-color', bg, 'important');
             document.body.style.setProperty('background', bg, 'important');
         }
+        removeFramesetGaps();
+    }
+
+    // A legacy frameset page (survey and quiz attempts) has no border attribute, so Firefox draws a 6px white bar
+    // between its frames (Chromium leaves the page colour). border=0 closes the gap; setting rows/cols again makes
+    // Firefox lay the frames out anew. Once per frameset: the attribute is the marker (2026-12-15, survey on 02451).
+    function removeFramesetGaps() {
+        document.querySelectorAll('frameset:not([border])').forEach(function (fs) {
+            fs.setAttribute('border', '0');
+            ['rows', 'cols'].forEach(function (name) {
+                var value = fs.getAttribute(name);
+                if (!value) return;
+                fs.setAttribute(name, value + ',0');
+                fs.setAttribute(name, value);
+            });
+        });
     }
 
     function runDarkModeChecks(rootNode) {
@@ -1556,6 +1680,10 @@
         }
         enforcePageBackground();
         markAuthoredLightTableCells(document, 'td, th');
+        // Legacy pages skip the shadow processing that marks html blocks; their blocks sit in the light DOM.
+        document.querySelectorAll('d2l-html-block').forEach(function (block) {
+            if (block.shadowRoot) markAuthoredDarkText(block.shadowRoot);
+        });
         if (useBrightspaceShadowDom) {
             pollForHtmlBlocks();
             pollOverrideDynamicStyles();
