@@ -544,6 +544,9 @@
             return;
         }
         if (!isKurserCoursePage()) return;
+        // A half-parsed literature section would give a bar with part of the list, and the
+        // section is then marked done; the DOMContentLoaded run of the bootstrap does it.
+        if (document.readyState === 'loading') return;
         if (_literatureData === undefined) {
             loadLiteratureData(insertKurserTextbookLinks);
             return;

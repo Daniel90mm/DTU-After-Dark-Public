@@ -131,13 +131,6 @@
         });
     }
 
-    function afterParse(value) {
-        if (document.readyState !== 'loading') return value;
-        return new Promise(function (resolve) {
-            document.addEventListener('DOMContentLoaded', function () { resolve(value); }, { once: true });
-        });
-    }
-
     // Today in Denmark: DTU's exam dates are Danish dates.
     function todayIso() {
         return globalThis.DTUAfterDarkDom.copenhagenDateIso();
@@ -301,7 +294,7 @@
         // service the planner panel uses.
         // Read the fields once the page is parsed: on a cached visit the row is drawn while the
         // page still loads, before the Date of examination value cell exists (22111, 2026-11-19).
-        examTableHtml().then(afterParse).then(function (html) {
+        examTableHtml().then(globalThis.DTUAfterDarkDom.afterParse).then(function (html) {
             if (!row.isConnected) return;
             var fields = core.parseCourseExamFields(document.body.innerHTML);
             var sections = null;

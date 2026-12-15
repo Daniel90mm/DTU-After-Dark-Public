@@ -322,6 +322,15 @@
     }
 
     // A date in Denmark as YYYY-MM-DD (default: today).
+    // Resolves with `value` once the page's HTML is parsed. A content script that runs while the page
+    // still streams in reads a half-built page (kurser course table, 2026-11-19 and 2026-12-14).
+    function afterParse(value) {
+        if (document.readyState !== 'loading') return Promise.resolve(value);
+        return new Promise(function (resolve) {
+            document.addEventListener('DOMContentLoaded', function () { resolve(value); }, { once: true });
+        });
+    }
+
     function copenhagenDateIso(ts) {
         var p = copenhagenParts(ts);
         return p.year + '-' + (p.month < 10 ? '0' : '') + p.month + '-' + (p.day < 10 ? '0' : '') + p.day;
@@ -407,6 +416,7 @@
         keepTabInside: keepTabInside,
         copenhagenParts: copenhagenParts,
         copenhagenDateIso: copenhagenDateIso,
+        afterParse: afterParse,
         copenhagenTs: copenhagenTs,
         isTopWindow: isTopWindow,
         normalizeWhitespace: normalizeWhitespace,

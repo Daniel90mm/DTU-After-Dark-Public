@@ -170,6 +170,13 @@ test('quiz attempt: the chosen answer row is dark and a struck answer has a visi
     assert.match(struck[1], /text-decoration-color:\s*#ff6b6b/);
 });
 
+test('legacy answer balloon: the white frame and tail are inverted to dark, the text beside them is not', () => {
+    const balloon = rules().find(([sel]) => sel.includes('.d_BL') && sel.includes('img.d_BL_tail'));
+    assert.ok(balloon, 'D2L draws the self assessment feedback balloon white, under light text');
+    assert.match(balloon[1], /filter:\s*invert\(0\.823\)/);
+    assert.ok(!balloon[0].includes('d_BL_contents'), 'the text must not be inverted');
+});
+
 test('quiz attempt: the rule under the title is the page colour, not the generic grey bar', () => {
     const sep = rules().find(([sel]) => sel.includes('hr.D2LSeparator'));
     assert.ok(sep);

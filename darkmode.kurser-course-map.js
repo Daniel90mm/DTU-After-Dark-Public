@@ -1147,10 +1147,6 @@
         }
         var pageCode = getCode();
         if (!pageCode || document.querySelector('[data-dtu-course-map]')) return;
-        // The unified observer calls this while the page still streams in; a
-        // half-parsed table has no prerequisites row yet (34064 showed "No
-        // prerequisites listed", 2026-12-14). The DOMContentLoaded run adds it.
-        if (document.readyState === 'loading') return;
         ensureStyles(STYLE_ID, CSS);
         // A row of its own under Academic prerequisites (or under the ECTS
         // row when a course lists none), so the prerequisite text stays whole.
@@ -1192,8 +1188,16 @@
         row.appendChild(labelCell);
         row.appendChild(valueCell);
         anchor.row.parentNode.insertBefore(row, anchor.row.nextSibling);
-        loadCourseMapData().then(function (data) {
+        // The row goes in now, while the page may still stream in, so nothing shifts later;
+        // DTU's fields are read once the page is parsed. A half-parsed table has no
+        // prerequisites row yet (34064 said "No prerequisites listed", 2026-12-14): then the
+        // row went under ECTS and moves under the prerequisites row once that exists.
+        loadCourseMapData().then(DOM.afterParse).then(function (data) {
             if (!card.isConnected) return;
+            var prereq = findInfoRow(PREREQ_LABEL_RE);
+            if (prereq && prereq.row !== anchor.row && prereq.row.parentNode && prereq.row.nextSibling !== row) {
+                prereq.row.parentNode.insertBefore(row, prereq.row.nextSibling);
+            }
             var live = readLiveCenterEntry(function (c) { return !!data.courses[c]; });
             var counts = courseMapCounts(data.courses, data.followers, pageCode, live);
             // Nothing to draw: no card, just say why.

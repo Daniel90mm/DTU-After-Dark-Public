@@ -3,6 +3,12 @@
 //
 //   node scripts/publish-stores.mjs status
 //   node scripts/publish-stores.mjs submit [--store=chrome,firefox] [--notes=FILE] [--go]
+//   node scripts/publish-stores.mjs notify
+//   node scripts/publish-stores.mjs cancel-chrome <version> --go   (withdraws that version from Chrome review)
+//
+// notify (run by the user timer dtu-store-watch.timer every 30 min): compares each store's state with the last
+// run (~/.local/state/dtu-store-watch.json) and sends Daniel one Telegram message (tg-send) when it changed. A
+// rejection also lists the newest store mails (tbmail) so the reason is one tap away.
 //
 // submit reads dist/release-<version>/dtu-dark-mode-{chrome,firefox}.zip, <version> from manifest.json.
 // Without --go it only checks: the zips exist, each zip's manifest has that version, the version is newer than
@@ -45,7 +51,15 @@ function newer(a, b) {
 }
 
 async function call(url, init, what) {
-    const res = await fetch(url, init);
+    // "fetch failed" (no answer at all) hit two release runs on 2026-12-15 while curl reached both stores: retry twice.
+    let res;
+    for (let attempt = 1; ; attempt++) {
+        try { res = await fetch(url, init); break; } catch (e) {
+            if (attempt >= 3) fail(what + ': ' + e.message + (e.cause ? ' (' + (e.cause.code || e.cause.message) + ')' : ''));
+            console.log(what + ': ' + e.message + (e.cause ? ' (' + (e.cause.code || e.cause.message) + ')' : '') + ', retrying');
+            await sleep(5000 * attempt);
+        }
+    }
     const text = await res.text();
     let body = null;
     try { body = JSON.parse(text); } catch (e) { body = text; }
@@ -143,14 +157,57 @@ async function cwsSubmit(zip, version) {
     if (pub.warningInfo) console.log('chrome: warnings ' + JSON.stringify(pub.warningInfo));
 }
 
+// ----- review watch -----
+function storeLine(store, s) {
+    if (store === 'chrome') {
+        if (s.takenDown) return 'TAKEN DOWN';
+        if (s.submitted) return s.submitted.version + ' ' + s.submitted.state + (s.published ? ' (live: ' + s.published.version + ')' : '');
+        return s.published ? s.published.version + ' ' + s.published.state + (s.warned ? ' WARNED' : '') : 'nothing published';
+    }
+    const v = s[0];
+    return v ? v.version + ' ' + v.status : 'no versions';
+}
+
+async function notify() {
+    const stateFile = path.join(HOME, '.local/state/dtu-store-watch.json');
+    let last = {};
+    try { last = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch (e) { }
+    const now = { chrome: storeLine('chrome', await cwsStatus()), firefox: storeLine('firefox', await amoStatus()) };
+    const changed = Object.keys(now).filter((k) => last[k] !== undefined && last[k] !== now[k]);
+    fs.mkdirSync(path.dirname(stateFile), { recursive: true });
+    fs.writeFileSync(stateFile, JSON.stringify(now));
+    console.log(JSON.stringify(now) + (changed.length ? ' changed: ' + changed.join(',') : ''));
+    if (!changed.length) return;
+    let text = 'DTU After Dark store review:\n' + changed.map((k) => k + ': ' + last[k] + ' -> ' + now[k]).join('\n');
+    if (changed.some((k) => /REJECTED|TAKEN DOWN|WARNED|disabled|rejected/i.test(now[k]))) {
+        const mails = ['chrome', 'mozilla'].map((from) => {
+            try { return execFileSync('tbmail', ['search', '--from', from, '--since', '3d'], { encoding: 'utf8' }).split('\n').filter((l) => /^\s*\d+ /.test(l)).slice(0, 2).join('\n'); } catch (e) { return ''; }
+        }).filter(Boolean).join('\n');
+        text += '\nLatest store mails:\n' + (mails || '(none found)');
+    }
+    execFileSync('tg-send', ['--message', text.replace(/ -> /g, ' to ')]);
+}
+
 // ----- main -----
 async function main() {
+    if (command === 'notify') return notify();
     if (command === 'status') {
         if (stores.includes('chrome')) console.log('chrome:', JSON.stringify(await cwsStatus()));
         if (stores.includes('firefox')) console.log('firefox:', JSON.stringify(await amoStatus()));
         return;
     }
-    if (command !== 'submit') fail('usage: publish-stores.mjs status | submit [--store=chrome,firefox] [--notes=FILE] [--go]');
+    if (command === 'cancel-chrome') {
+        const want = args[1];
+        const s = await cwsStatus();
+        if (!s.submitted || s.submitted.version !== want) fail('chrome: ' + want + ' is not the version in review (' + JSON.stringify(s.submitted) + ')');
+        if (!go) { console.log('chrome: would cancel review of ' + want + '. Add --go.'); return; }
+        await call(CWS_API + 'v2/' + cwsItem() + ':cancelSubmission', {
+            method: 'POST', headers: { ...(await cwsAuth()), 'Content-Type': 'application/json' }, body: '{}'
+        }, 'CWS cancelSubmission');
+        console.log('chrome: cancelled, now ' + JSON.stringify(await cwsStatus()));
+        return;
+    }
+    if (command !== 'submit') fail('usage: publish-stores.mjs status | submit [--store=chrome,firefox] [--notes=FILE] [--go] | cancel-chrome <version> [--go]');
     const version = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8')).version;
     const notesFile = opt('notes');
     const notes = notesFile ? fs.readFileSync(notesFile, 'utf8').trim() : null;
@@ -165,12 +222,15 @@ async function main() {
         if (store === 'chrome') {
             const s = await cwsStatus();
             const have = s.published && s.published.version;
+            // A rerun after one store failed: the one that already took this version is skipped.
+            if (s.submitted && s.submitted.version === version && s.submitted.state !== 'CANCELLED') { console.log('chrome: ' + version + ' already submitted (' + s.submitted.state + '), skipped'); continue; }
             if (s.submitted && s.submitted.state === 'PENDING_REVIEW') fail('chrome: ' + s.submitted.version + ' is still in review; a new submission would replace it');
             if (!newer(version, have)) fail('chrome: store has ' + have + ', not older than ' + version);
             plan.push({ store, zip, sha, have });
         } else {
             const list = await amoStatus();
             const have = list[0] && list[0].version;
+            if (list.some((v) => v.version === version)) { console.log('firefox: ' + version + ' already on AMO, skipped'); continue; }
             if (!newer(version, have)) fail('firefox: AMO has ' + have + ', not older than ' + version);
             plan.push({ store, zip, sha, have });
         }

@@ -895,7 +895,10 @@
             // They are painted transparent, not #1a1a1a: the page is already #1a1a1a, and a row that lights up on
             // hover then shows through them instead of leaving dark boxes inside it (Daniel, 2026-12-13). The
             // question number links (a.d2l-link) had their own #2d2d2d tile; the summary page's Availability box too.
-            var isQuizAttemptStructure = (pagePath.indexOf('/d2l/lms/quizzing/user/attempt/quiz_attempt_') !== -1
+            // A self assessment page uses the same question markup in one page (Daniel, 2026-12-15: grey boxes
+            // round each radio and a grey block in the chosen answer row).
+            var isQuizAttemptStructure = ((pagePath.indexOf('/d2l/lms/quizzing/user/attempt/quiz_attempt_') !== -1
+                        || pagePath.indexOf('/d2l/lms/selfassess/user/attempt/') !== -1)
                     && (el.matches('.dco, .dco_c, a[class*="d2l-quiz-status-"], ' + QUIZ_ATTEMPT_WRAPPERS)
                         || (el.closest && el.closest(QUIZ_ATTEMPT_WRAPPERS + ', tr.d2l-quiz-status-questions'))))
                 || (pagePath.indexOf('/d2l/lms/quizzing/user/quiz_summary.d2l') !== -1 && el.matches('.dco, .dco_c'));

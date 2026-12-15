@@ -52,6 +52,17 @@ DTU After Dark is unofficial and is not affiliated with or endorsed by DTU or an
 5. Library panel: live occupancy, today against a usual day, and events.
 6. Settings: Light, Dark or Auto, accent colours, and one switch per feature.
 
+## Version 9.3.4 release notes
+
+- Self assessment pages: the answer you pick is a clean dark row, and the feedback that opens beside it is dark and readable (it was white with light text).
+- kurser.dtu.dk: the course map appears right away again without moving the page, and reads the prerequisites once the page has loaded. Book suggestions wait for the whole literature list.
+- No new permissions.
+
+## Version 9.3.2 release notes
+
+- kurser.dtu.dk: the course map appears right away again without moving the page, and reads the prerequisites once the page has loaded. Book suggestions wait for the whole literature list.
+- No new permissions.
+
 ## Version 9.3.1 release notes
 
 - Course map on kurser.dtu.dk: on a slow page load it could say "No prerequisites listed" for a course that lists some. It now reads the page once it has finished loading.

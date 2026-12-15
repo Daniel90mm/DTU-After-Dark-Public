@@ -2862,6 +2862,15 @@ tr.d2l-rowshadeonhover-selected > td {
   color: #e0e0e0 !important;
 }
 
+/* Legacy answer balloon (self assessment feedback, shown when an answer is chosen): D2L draws a white box from
+   background GIFs and corner images under our light text (Daniel, 2026-12-15). Its frame (.d_BL) and tail are
+   images and boxes only, the text sits beside them in .d_BL_contents, so a partial invert turns white into
+   #2d2d2d and the #999 border into a mid grey without touching the text. */
+.d_BL,
+img.d_BL_tail {
+  filter: invert(0.823) !important;
+}
+
 /* A struck-out answer: D2L draws the line in #494c4e, which disappears on the dark page (Daniel, 2026-12-13).
    A thicker red line, matching the red pressed button (the button is already the accent red when pressed). */
 tr:has(.d2l-quiz-strike-toggle[pressed]) > td {
