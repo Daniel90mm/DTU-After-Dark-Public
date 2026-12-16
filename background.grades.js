@@ -7,6 +7,22 @@
 
     const GRADES = ['12', '10', '7', '4', '02', '00', '-3'];
     const GRADE_VALUES = { '12': 12, '10': 10, '7': 7, '4': 4, '02': 2, '00': 0, '-3': -3 };
+    const COPENHAGEN_YEAR_MONTH = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Europe/Copenhagen',
+        year: 'numeric',
+        month: 'numeric'
+    });
+
+    function copenhagenYearMonth(ts) {
+        var year = 0;
+        var month = 0;
+        COPENHAGEN_YEAR_MONTH.formatToParts(new Date(ts)).forEach(function (part) {
+            if (part.type === 'year') year = Number(part.value);
+            else if (part.type === 'month') month = Number(part.value);
+        });
+        if (!year || !month) throw new Error('could not read the Copenhagen date');
+        return { year: year, month: month - 1 };
+    }
 
     function getCourseCodeVariants(courseCode) {
         const raw = String(courseCode || '').trim();
@@ -31,9 +47,9 @@
     }
 
     function buildDefaultSemesters() {
-        const now = new Date();
-        const year = now.getFullYear();
-        const month = now.getMonth(); // 0-11
+        const now = copenhagenYearMonth(Date.now());
+        const year = now.year;
+        const month = now.month; // 0-11
         const startYear = (month <= 5) ? (year - 1) : year;
         const semesters = [];
         for (let y = startYear; y >= startYear - 6; y--) {

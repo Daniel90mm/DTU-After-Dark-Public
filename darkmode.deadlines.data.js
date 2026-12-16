@@ -151,6 +151,7 @@
     // importing the file again updates the events instead of adding copies.
     function buildDeadlineCalendarEvents(rows, fromIso, untilIso) {
         var events = [];
+        var uidCount = Object.create(null);
         (rows || []).forEach(function (row) {
             if (!row || !row.startIso) return;
             var names = getDeadlinePeriodLabels(row).map(function (label) {
@@ -169,8 +170,12 @@
                 + 'and downloading the calendar file again updates these events. DTU After Dark is unofficial.';
             function add(date, part) {
                 if (!date || date < fromIso || date > untilIso) return;
-                var uid = ['deadline', row.kind || '', label, row.startIso, endIso || '', part].join(' ')
+                // The UID names the deadline, never its dates: when DTU moves a date, a new import must
+                // update the event, not add a second one. Same name twice in one period: numbered.
+                var uid = ['deadline', row.kind || '', names.length ? names.join(' ') : row.startIso.slice(0, 4), label, part].join(' ')
                     .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+                uidCount[uid] = (uidCount[uid] || 0) + 1;
+                if (uidCount[uid] > 1) uid += '-' + uidCount[uid];
                 events.push({ uid: uid + '@dtu-after-dark', date: date, summary: prefix + label + (part ? ' ' + part : ''), description: description });
             }
             if (endIso) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
-import { loadDom } from './_harness.mjs';
+import { extractFunctions, loadDom } from './_harness.mjs';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
@@ -611,7 +611,8 @@ test('a planned grade row has no accent stripe and its inputs fit the fixed colu
     assert.equal(row.style.getPropertyValue('border-left'), '');
     const select = row.children[2].children[0];
     const ects = row.children[3].children[0];
-    assert.match(select.style.cssText, /width: 72px/);
+    assert.match(select.style.cssText, /width: auto/);
+    assert.deepEqual(Array.from(select.children, o => o.textContent), ['12 (A)', '10 (B)', '7 (C)', '4 (D)', '02 (E)', '00 (Fx)', '-3 (F)']);
     assert.match(ects.style.cssText, /max-width: 100%/);
     const css = fs.readFileSync(new URL('darkmode.css', ROOT), 'utf8');
     const simRule = css.match(/table\.gradesList tr\.gpa-sim-row \{[^}]*\}/)[0];
@@ -669,7 +670,7 @@ test('the projected GPA uses the same weighted average as the actual GPA', () =>
 
     const cells = table.querySelector('.gpa-projected-row').children;
     assert.equal(cells[1].textContent, '7.40');
-    assert.equal(cells[2].textContent, 175);
+    assert.equal(cells[2].textContent, '175', 'DTU style: whole ECTS, a hidden ".0" follows');
     assert.equal(cells[3].textContent, '+0.08');
 });
 
@@ -761,4 +762,60 @@ test('an exam past DTU\'s grading deadline with no grade for its term is listed;
     const missing = JSON.parse(JSON.stringify(api.findMissingGrades(watch, grades, '2027-01-27')));
     assert.deepEqual(missing.map((m) => [m.code, m.daysAgo]), [['02110', 9], ['01005', 15]],
         '02402 is graded in v26; 01005 has only an older s26 grade (a retake); 34034 is not due');
+});
+
+test('Target GPA: the average still needed, or why there is none', () => {
+    const { api } = extractFunctions('darkmode.campusnet-gpa.js', ['gpaTargetOutcome', 'gpaTargetText']);
+    // 90 ECTS at 7.0 now (weighted 630), 30 ECTS left.
+    const need = api.gpaTargetOutcome(630, 90, 8, 30);
+    assert.equal(need.kind, 'need');
+    assert.equal(need.value.toFixed(2), '11.00');
+    assert.equal(api.gpaTargetText(need, 30), 'Average 11.00 needed on 30 ECTS');
+    const tooHigh = api.gpaTargetOutcome(630, 90, 10, 30);
+    assert.equal(api.gpaTargetText(tooHigh, 30), 'Not reachable: 12 in all 30 ECTS gives 8.25');
+    const easy = api.gpaTargetOutcome(630, 90, 5, 30);
+    assert.equal(api.gpaTargetText(easy, 30), '02 in all 30 ECTS still gives 5.75');
+    assert.equal(api.gpaTargetText(api.gpaTargetOutcome(0, 0, 10, 15), 15), 'Average 10.00 needed on 15 ECTS', 'no grades yet');
+    assert.equal(api.gpaTargetOutcome(630, 90, NaN, 30), null);
+    assert.equal(api.gpaTargetOutcome(630, 90, 13, 30), null, 'a target above 12 is no target');
+    assert.equal(api.gpaTargetOutcome(630, 90, 8, 0), null);
+    assert.equal(api.gpaTargetText(null, NaN), 'Type a target and the ECTS you still have to take');
+});
+
+test('ECTS are written as DTU writes them: whole numbers get a hidden ".0", others show their decimal', () => {
+    const made = [];
+    const fakeCell = () => ({ textContent: '', kids: [], appendChild(c) { this.kids.push(c); return c; } });
+    const { api } = extractFunctions('darkmode.campusnet-gpa.js', ['setGpaEctsText', 'makeGpaHiddenDecimal'], {
+        globals: { document: { createElement: () => { const el = { attrs: {}, style: { props: {}, setProperty(k, v) { this.props[k] = v; } }, setAttribute(k, v) { this.attrs[k] = v; } }; made.push(el); return el; } } }
+    });
+    const whole = api.setGpaEctsText(fakeCell(), 10);
+    assert.equal(whole.textContent, '10');
+    assert.equal(whole.kids.length, 1);
+    assert.equal(whole.kids[0].textContent, '.0');
+    assert.equal(whole.kids[0].style.props.visibility, 'hidden');
+    assert.equal(whole.kids[0].attrs['aria-hidden'], 'true');
+    const half = api.setGpaEctsText(fakeCell(), 17.5);
+    assert.equal(half.textContent, '17.5');
+    assert.equal(half.kids.length, 0);
+    assert.equal(api.setGpaEctsText(fakeCell(), '').kids.length, 0, 'empty stays empty');
+});
+
+test('Enter in any field we add never submits CampusNet\'s form (its first submit button publishes the grades)', () => {
+    const { api } = extractFunctions('darkmode.campusnet-gpa.js', ['styleGpaField'], {
+        globals: { isDarkMode: () => true, setCampusnetGpaStyles() {} }
+    });
+    const listeners = {};
+    const field = { tagName: 'INPUT', style: { setProperty() {} }, addEventListener: (t, fn) => { listeners[t] = fn; } };
+    api.styleGpaField(field, 'right');
+    let prevented = false;
+    listeners.keydown({ key: 'Enter', preventDefault() { prevented = true; }, stopPropagation() {} });
+    assert.ok(prevented, 'Enter is stopped');
+    let other = false;
+    listeners.keydown({ key: '7', preventDefault() { other = true; }, stopPropagation() {} });
+    assert.equal(other, false, 'typing is untouched');
+    // Every input and select the GPA tools create goes through styleGpaField.
+    const src = fs.readFileSync(new URL('darkmode.campusnet-gpa.js', ROOT), 'utf8');
+    const made = (src.match(/createElement\('(?:input|select)'\)/g) || []).length;
+    const styled = (src.match(/styleGpaField\((?!el, align)/g) || []).length;
+    assert.equal(styled, made, 'a field without styleGpaField would let Enter publish');
 });

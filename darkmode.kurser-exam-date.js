@@ -254,6 +254,7 @@
         link.target = '_blank';
         link.rel = 'noopener';
         link.style.textDecoration = 'underline'; // a link inside a sentence must not rely on colour alone
+        link.style.color = 'inherit'; // the line's own readable colour; kurser's red link colour is unreadable in dark
         foot.appendChild(link);
         cell.appendChild(foot);
     }

@@ -267,10 +267,13 @@
         } catch (e1) { }
 
         try {
-            root.querySelectorAll('.uw-text').forEach(function (el) {
-                if (!el || !el.style) return;
-                el.style.setProperty('color', darkModeEnabled ? 'var(--dtu-ad-accent-soft)' : '#000000', 'important');
-            });
+            // Announcement titles: plain text colour in dark mode, DTU's own in light (Daniel, 2026-12-16: not our accent).
+            if (darkModeEnabled) {
+                root.querySelectorAll('.uw-text').forEach(function (el) {
+                    if (!el || !el.style) return;
+                    el.style.setProperty('color', '#e0e0e0', 'important');
+                });
+            }
         } catch (e2) { }
 
         try {
@@ -282,8 +285,7 @@
                     + '.d2l-navigation-s-item a.d2l-navigation-s-link *, '
                     + '.d2l-navigation-s-item .d2l-navigation-s-group, '
                     + '.d2l-navigation-s-item .d2l-navigation-s-group *, '
-                    + '.d2l-navigation-s-item .d2l-navigation-s-group-text, '
-                    + '.uw-text'
+                    + '.d2l-navigation-s-item .d2l-navigation-s-group-text'
                 ).forEach(function (el) {
                     if (!el || !el.style) return;
                     // The New label keeps its own white on accent.

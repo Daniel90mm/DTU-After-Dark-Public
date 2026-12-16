@@ -139,7 +139,10 @@ test('zip entry names cannot escape the archive or break file systems', () => {
     assert.doesNotMatch(api.sanitizeZipEntryName('a\u0000b\u001fc', 'f'), /[\u0000-\u001f]/);
     // Windows: no trailing dot or space, no device names, no half emoji at the cut.
     assert.equal(api.sanitizeZipEntryName('Week 1 .', 'f'), 'Week 1');
-    assert.equal(api.sanitizeZipEntryName('x'.repeat(178) + ' .y', 'f'), 'x'.repeat(178));
+    assert.equal(api.sanitizeZipEntryName('x'.repeat(179) + ' yy', 'f'), 'x'.repeat(179));
+    // A long name keeps its extension.
+    assert.equal(api.sanitizeZipEntryName('x'.repeat(178) + ' .y', 'f'), 'x'.repeat(178) + '.y');
+    assert.equal(api.sanitizeZipEntryName('x'.repeat(300) + '.pdf', 'f'), 'x'.repeat(176) + '.pdf');
     assert.equal(api.sanitizeZipEntryName('CON', 'f'), '_CON');
     assert.equal(api.sanitizeZipEntryName('nul.txt', 'f'), '_nul.txt');
     assert.equal(api.sanitizeZipEntryName('Console.pdf', 'f'), 'Console.pdf');
@@ -361,6 +364,7 @@ async function runnerFixture({ legacy = false, extra = {} } = {}) {
             parseLessonsTopicIds: () => null,
             getLessonsTocFolders: () => null,
             getLessonsTocFileModified: () => '',
+            fetchFileServerSig: async () => '',
             _lessonsBulkHistory: { read: async () => null, sinceLabel: () => '', itemKey: (k, id) => k + ':' + id, entrySig: () => '', isNew: () => true, save: async () => {} },
             syncLessonsBulkSince() {},
             buildZipFolderPath: (titles) => titles.filter(Boolean).join('/'),
@@ -417,9 +421,10 @@ test('a run that saved files ends with DTU\'s do-not-forward rule; a run that sa
 test('Download new skips files saved before, records only what was saved, and Everything takes all', async () => {
     const pdfA = 'https://learn.inside.dtu.dk/content/enforced/123/a.pdf';
     const pdfB = 'https://learn.inside.dtu.dk/content/enforced/123/b.pdf';
-    const run = async (mode, record, failedUrls) => {
+    const run = async (mode, record, failedUrls, serverSigs) => {
         const zipped = []; const saves = [];
         const f = await runnerFixture({ extra: {
+            fetchFileServerSig: async (u) => (serverSigs && serverSigs[u]) || '',
             _lessonsBulkActivity: { FORWARD_NOTE: 'x', collectCourseActivity: async () => ({ entries: [], notes: [], failed: [] }) },
             _lessonsBulkVideo: { isVideoUrl: () => false },
             loadLessonsTocIndex: async () => null,
@@ -448,6 +453,11 @@ test('Download new skips files saved before, records only what was saved, and Ev
     const none = await run(null, { t: 1, items: { ['f:' + pdfA]: '', ['f:' + pdfB]: '' } }, []);
     assert.deepEqual(none.zipped, []);
     assert.match(none.statuses.at(-1), /^Everything you ticked was saved before \(last 3 Dec\)\. Missing a file\? Pick Everything\./);
+    // A file with no date in the course contents (linked from a page) is versioned by the server ETag.
+    const saved = { t: 1, items: { ['f:' + pdfA]: 'srv:"v1"', ['f:' + pdfB]: 'srv:"v1"' } };
+    const replaced = await run(null, saved, [], { [pdfA]: 'srv:"v2"', [pdfB]: 'srv:"v1"' });
+    assert.deepEqual(replaced.zipped, [pdfA], 'the teacher replaced a.pdf: it is saved again');
+    assert.equal(replaced.saves[0]['f:' + pdfA], 'srv:"v2"');
 });
 
 test('Download new: a video found among the files is stored with its file date, so the next run skips it', async () => {
@@ -752,4 +762,27 @@ test('a legacy section load for the previous course cannot fill or end the next 
     await settle();
     assert.deepEqual(plain(cache.sections), [{ key: 'from-B' }]);
     assert.equal(cache.loading, false);
+});
+
+test('Download new: a file linked from a page is versioned by the server ETag', async () => {
+    const LEARN = 'https://learn.inside.dtu.dk';
+    const calls = [];
+    let etag = '"v1"';
+    const { api } = extractFunctions('darkmode.lessons-bulk.fetch.js', ['fetchFileServerSig'], {
+        globals: {
+            URL,
+            window: { location: { origin: LEARN } },
+            lessonsBulkFetch: async (url, opts) => {
+                calls.push([url, opts.method]);
+                return { ok: true, redirected: false, headers: { get: (h) => (h === 'etag' ? etag : null) } };
+            }
+        }
+    });
+    const first = await api.fetchFileServerSig('/content/enforced/1-x/Week1/slides.pdf');
+    etag = '"v2"';
+    const second = await api.fetchFileServerSig(LEARN + '/content/enforced/1-x/Week1/slides.pdf');
+    assert.equal(first, 'srv:"v1"');
+    assert.notEqual(second, first, 'a replaced file gets a new version, so Download new saves it again');
+    assert.equal(await api.fetchFileServerSig('https://example.com/a.pdf'), '', 'other sites get no request');
+    assert.deepEqual(calls.map((c) => c[1]), ['HEAD', 'HEAD']);
 });

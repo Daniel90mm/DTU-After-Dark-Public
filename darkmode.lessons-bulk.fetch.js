@@ -698,9 +698,10 @@
         return null;
     }
 
-    async function loadLessonsTocIndex(orgUnitId) {
+    // fresh: read the contents again (a download run must see files changed since the page loaded).
+    async function loadLessonsTocIndex(orgUnitId, fresh) {
         if (!orgUnitId) return null;
-        if (_lessonsTocIndex.orgUnitId === orgUnitId && _lessonsTocIndex.index) return _lessonsTocIndex.index;
+        if (!fresh && _lessonsTocIndex.orgUnitId === orgUnitId && _lessonsTocIndex.index) return _lessonsTocIndex.index;
         var versions = LESSONS_API_VERSIONS;
         if (_lessonsBulkState.lessonsTopicApiVersion) versions = [_lessonsBulkState.lessonsTopicApiVersion].concat(versions.filter(function (v) { return v !== _lessonsBulkState.lessonsTopicApiVersion; }));
         for (var i = 0; i < versions.length; i++) {
@@ -1158,6 +1159,25 @@
         return fetch(url, o);
     }
 
+    // The server's own version of a file the course contents give no date for (a file linked from a
+    // page): its ETag, else Last-Modified, '' when it cannot tell. Learn sends both (2026-12-16).
+    // Download new compares it, or such a file was never saved again after a teacher replaced it.
+    // Only Learn's own files: other sites get no request.
+    async function fetchFileServerSig(url) {
+        var abs;
+        try { abs = new URL(String(url || ''), window.location.origin); } catch (e0) { return ''; }
+        if (abs.origin !== window.location.origin) return '';
+        try {
+            var resp = await lessonsBulkFetch(abs.href, { method: 'HEAD', credentials: 'include', cache: 'no-store' });
+            if (!resp || !resp.ok || resp.redirected) return '';
+            var tag = resp.headers.get('etag') || resp.headers.get('last-modified') || '';
+            return tag ? 'srv:' + tag : '';
+        } catch (e1) {
+            if (e1 && e1.name === 'AbortError') throw e1;
+            return '';
+        }
+    }
+
     function lessonsBulkDelay(ms) {
         return new Promise(function (resolve) { setTimeout(resolve, ms || 0); });
     }
@@ -1185,6 +1205,7 @@
             buildLessonsTocIndex: buildLessonsTocIndex,
             getLessonsTocFolders: getLessonsTocFolders,
             getLessonsTocFileModified: getLessonsTocFileModified,
+            fetchFileServerSig: fetchFileServerSig,
             classifyTopicFromTocIndex: classifyTopicFromTocIndex,
             getLessonsTocTopicUrlsUnderUnit: getLessonsTocTopicUrlsUnderUnit,
             loadLessonsTocIndex: loadLessonsTocIndex,

@@ -94,7 +94,7 @@
             color: var(--dtu-ad-accent-deep-on, #ffffff) !important;
         }
         .uw-text {
-            color: var(--dtu-ad-accent-soft) !important;
+            color: ${DARK_TEXT} !important;
         }
         .d2l-navigation-s-main-wrapper,
         .d2l-navigation-s-main-wrapper *,
@@ -446,7 +446,7 @@
             color: var(--dtu-ad-accent-deep-on, #ffffff) !important;
         }
         .uw-text {
-            color: var(--dtu-ad-accent-soft) !important;
+            color: ${DARK_TEXT} !important;
         }
         [data-dtu-authored-light-bg] {
             color: #202122 !important;
@@ -608,6 +608,19 @@
         }
     `;
 
+    // The same parts inside a widget D2L draws without a card (no d2l-tile, the Accessibility statement): in light mode it
+    // has no background, so it shows the page colour (Daniel, 2026-12-16: a grey strip at the foot of Learn home).
+    const bareWidgetExpandCollapseStyles = `
+        :host,
+        .d2l-expand-collapse-content-container,
+        .d2l-expand-collapse-content-inner,
+        .d2l-widget-content,
+        .d2l-widget-content-padding,
+        iframe {
+            background-color: transparent !important;
+        }
+    `;
+
     const expandCollapseStyles = `
         :host,
         .d2l-expand-collapse-content-container,
@@ -734,7 +747,8 @@
             color: var(--dtu-ad-accent-deep-on, #ffffff) !important;
         }
         .uw-text {
-            color: var(--dtu-ad-accent-text, var(--dtu-ad-accent)) !important;
+            /* Plain text colour, as DTU draws it in light (near-black there); not our accent (Daniel, 2026-12-16). */
+            color: ${DARK_TEXT} !important;
         }
     `;
 
@@ -907,7 +921,8 @@
             color: var(--dtu-ad-accent-deep-on, #ffffff) !important;
         }
         .uw-text {
-            color: var(--dtu-ad-accent-text, var(--dtu-ad-accent)) !important;
+            /* Plain text colour, as DTU draws it in light (near-black there); not our accent (Daniel, 2026-12-16). */
+            color: ${DARK_TEXT} !important;
         }
     `;
 
@@ -999,7 +1014,7 @@
             color: #99ccff !important;
         }
         .uw-text {
-            color: var(--dtu-ad-accent-soft) !important;
+            color: ${DARK_TEXT} !important;
         }
         /* Repeats the light-text rule's :not() list so it outranks it on the
            cell itself; a plain [marker] selector lost and left grey on white. */
@@ -1066,6 +1081,7 @@
         cardShadowStyles: cardShadowStyles,
         breadcrumbShadowStyles: breadcrumbShadowStyles,
         expandCollapseStyles: expandCollapseStyles,
+        bareWidgetExpandCollapseStyles: bareWidgetExpandCollapseStyles,
         lessonsTocExpandCollapseStyles: lessonsTocExpandCollapseStyles,
         htmlEditorShadowStyles: htmlEditorShadowStyles,
         menuStyles: menuStyles,

@@ -4,6 +4,17 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { extractFunctions, loadModuleInternals, plain } from './_harness.mjs';
 const {api: summary}=loadModuleInternals('darkmode.participant-intel-ui.js',['buildRetentionRadarSummary']);
+test('the current DTU semester uses the Copenhagen date, not the browser time zone',()=>{
+ const NOW=Date.UTC(2026,0,31,23,30); // 1 February 00:30 in Copenhagen, still 31 January in UTC.
+ class BrowserLocalDate extends Date {
+  constructor(...args){super(...(args.length?args:[NOW]));}
+  getFullYear(){return 2026;}
+  getMonth(){return 0;}
+  static now(){return NOW;}
+ }
+ const {api}=loadModuleInternals('darkmode.participant-intel-host.js',['getCurrentDTUSemester'],{Date:BrowserLocalDate});
+ assert.equal(api.getCurrentDTUSemester(),'F2026');
+});
 test('retention sorts snapshots and reports both previous and baseline changes',()=>{
  const r=summary.buildRetentionRadarSummary([{count:42,ts:2000},{count:50,ts:1000},{count:40,ts:3000}],0);
  assert.equal(r.latestCount,40);assert.equal(r.previousDeltaCount,-2);assert.equal(r.windowDeltaCount,-10);assert.equal(r.windowDeltaPct,-20);assert.equal(r.peakCount,50);

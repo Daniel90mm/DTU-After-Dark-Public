@@ -245,7 +245,9 @@
         v = v.replace(/^\.+/, '');
         // Windows cannot open a name ending in a dot or space, or named after a
         // device (CON, NUL.txt), and a cut must not split an emoji in half.
-        v = v.slice(0, 180).replace(/[\uD800-\uDBFF]$/, '').replace(/[. ]+$/, '');
+        // A long name keeps its extension, or the file no longer opens (and an .html page looks like a sign-in page).
+        var ext = v.length > 180 ? (/\.[A-Za-z0-9]{1,8}$/.exec(v) || [''])[0] : '';
+        v = (v.slice(0, 180 - ext.length).replace(/[\uD800-\uDBFF]$/, '').replace(/[. ]+$/, '') + ext).replace(/[. ]+$/, '');
         if (!v) v = fallback || 'file';
         if (/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(v)) v = '_' + v;
         return v;
@@ -390,6 +392,8 @@
             if (!src || /^[a-z][a-z0-9+.-]*:/i.test(src) || src.charAt(0) === '/' || /(^|\/)\.\.(\/|$)/.test(src)) continue;
             var rel;
             try { rel = decodeURIComponent(src).replace(/^\.\//, ''); } catch (e1) { continue; }
+            // Checked again after decoding: "%2e%2e/" and "%5c" must not leave the page folder.
+            if (/\\/.test(rel) || rel.charAt(0) === '/' || /(^|\/)\.\.(\/|$)/.test(rel)) continue;
             if (rels.indexOf(rel) === -1) rels.push(rel);
         }
         var out = [];
@@ -436,8 +440,10 @@
             var fileName = resolveDownloadFileName(url || finalUrl, cd, ct, index, finalUrl);
             // An expired session answers a file URL with the sign-in page (200,
             // text/html). Saved under the file's name it would look like a broken
-            // PDF; only a file that is itself .html/.htm may be HTML.
-            if (/^\s*text\/html\b/i.test(String(ct || '')) && !/\.html?$/i.test(String(fileName || ''))) {
+            // PDF; only a file that is itself .html/.htm may be HTML, and only when
+            // it was not redirected away from the course files (to the sign-in page).
+            if (/^\s*text\/html\b/i.test(String(ct || ''))
+                && (!/\.html?$/i.test(String(fileName || '')) || !isStrictFileDownloadUrl(finalUrl))) {
                 return { ok: false, reason: 'not-the-file', status: resp.status, finalUrl: finalUrl };
             }
             logLessonsBulkDebug('bundle_file_name', {
@@ -585,6 +591,7 @@
             // itself be a real file name further down the list.
             var finalName = entryName;
             var dot = entryName.lastIndexOf('.');
+            if (dot <= entryName.lastIndexOf('/') + 1) dot = -1; // a dot in a folder name is not an extension
             for (var n = 1; usedNames.has(finalName.toLowerCase()); n++) {
                 finalName = dot > 0
                     ? entryName.slice(0, dot) + ' (' + n + ')' + entryName.slice(dot)
@@ -639,7 +646,7 @@
 
         throwIfLessonsBulkAborted();
         if (partEntries.length) savePart(true);
-        if (!zipNames.length) return { ok: false, reason: 'fetch-failed', failByReason: failByReason, failedNames: failedNames };
+        if (!zipNames.length) return { ok: false, reason: 'fetch-failed', failByReason: failByReason, failedNames: failedNames, failedUrls: failedUrls };
         return { ok: true, fileCount: fileCount, parts: zipNames.length, partMaxBytes: limits.maxBytes, failByReason: failByReason, failedNames: failedNames, failedUrls: failedUrls, zipName: zipNames[0], zipNames: zipNames };
     }
 

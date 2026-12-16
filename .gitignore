@@ -165,6 +165,11 @@
 !/tests/background.test.mjs
 !/tests/lessons-bulk.test.mjs
 !/tests/lessons-bulk-bundle.test.mjs
+!/tests/lessons-bulk-bundle-stress.test.mjs
+!/tests/exam-gpa-stress.test.mjs
+!/tests/lessons-bulk-activity-stress.test.mjs
+!/tests/lessons-bulk-pdf-ink-stress.test.mjs
+!/tests/lessons-bulk-video-stress.test.mjs
 !/tests/course-map-stress.test.mjs
 !/tests/page-work-stress.test.mjs
 !/tests/security-data-stress.test.mjs

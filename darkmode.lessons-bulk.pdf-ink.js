@@ -222,7 +222,10 @@
         var text = toLatin1(await this.decode(o.value.dict, o.data));
         var p = new Parser(text, 0);
         var offsets = [];
-        for (var i = 0; i < o.value.dict.N; i++) { p.token(); offsets.push(Number(p.token())); }
+        for (var i = 0; i < o.value.dict.N; i++) {
+            if (p.token() === '') throw new Error('PDF: object stream holds fewer objects than its /N');
+            offsets.push(Number(p.token()));
+        }
         this.objStms[num] = { text: text, first: o.value.dict.First, offsets: offsets };
         return this.objStms[num];
     };

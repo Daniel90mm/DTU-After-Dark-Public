@@ -953,6 +953,11 @@ test('Add to calendar: a window becomes an "opens" and a "closes" day, a single 
     assert.equal(new Set(events.map((e) => e.uid)).size, 3);
     const again = sandbox.DTUAfterDarkDeadlinesData.buildDeadlineCalendarEvents(rows, '2026-11-19', '2027-11-19');
     assert.deepEqual(JSON.parse(JSON.stringify(again.map((e) => e.uid))), events.map((e) => e.uid), 'a second download updates, it does not duplicate');
+    const moved = rows.map((r, i) => i === 0 ? Object.assign({}, r, { startIso: '2026-11-18', endIso: '2026-12-03' }) : r);
+    const afterMove = JSON.parse(JSON.stringify(sandbox.DTUAfterDarkDeadlinesData.buildDeadlineCalendarEvents(moved, '2026-11-19', '2027-11-19')));
+    assert.equal(afterMove.find((e) => e.date === '2026-12-03').uid, events.find((e) => e.date === '2026-12-01').uid, 'a date DTU moved keeps its UID, so a new import updates the event');
+    const twice = sandbox.DTUAfterDarkDeadlinesData.buildDeadlineCalendarEvents([rows[1], Object.assign({}, rows[1], { startIso: '2027-03-08' })], '2026-11-19', '2027-11-19');
+    assert.equal(new Set(twice.map((e) => e.uid)).size, 2, 'two deadlines with the same name in one period keep apart');
     const ics = sandbox.DTUAfterDarkIcs.buildCalendar(events, '20261119T120000Z', 'DTU deadlines');
     assert.equal((ics.match(/BEGIN:VEVENT/g) || []).length, 3);
     assert.ok(ics.includes('X-WR-CALNAME:DTU deadlines\r\n'));

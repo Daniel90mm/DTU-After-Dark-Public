@@ -243,23 +243,18 @@
                 color: var(--dtu-ad-accent-deep-on, #ffffff) !important;
             }
 
-            /* Links (Generic content links) */
-            a:not(.d2l-navigation-s-link),
-            .groupLinksTable a:not(.arc-button) {
-                color: var(--dtu-ad-accent-text, var(--dtu-ad-accent)) !important;
-                text-decoration: none;
-            }
+            /* No generic link colour here (Daniel, 2026-12-16: links in our accent red could confuse students). Links
+               keep DTU's own colours in light mode; dark mode gives them its light blue (darkmode.css). An accent
+               link rule once also turned button text red (evaluering Answer, CampusNet Log out). */
 
-            a:hover {
-                color: var(--dtu-ad-accent-text-hover, var(--dtu-ad-accent-hover)) !important;
-            }
-
-            /* Exclude top navigation and header links (keep them white) */
-            .nav__item a,
+            /* Exclude top navigation and header links (keep them white). Not the links inside an open
+               menu (.nav__dropdown): in light mode they sit on DTU's white boxes (2026-12-16: the Toolbox
+               menu was white on white). */
+            .nav__item a:not(.nav__dropdown *),
             .header__top a,
             .top-menu a,
             .header__logo-area a,
-            section.header a {
+            section.header a:not(.nav__dropdown *) {
                 color: #ffffff !important;
             }
 

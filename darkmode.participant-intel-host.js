@@ -1,6 +1,11 @@
 (function () {
     'use strict';
-    var normalizeWhitespace = globalThis.DTUAfterDarkDom.normalizeWhitespace;
+    var dom = globalThis.DTUAfterDarkDom;
+    var normalizeWhitespace = dom.normalizeWhitespace;
+    var copenhagenParts = dom.copenhagenParts;
+    if (typeof copenhagenParts !== 'function') {
+        throw new Error('darkmode.participant-intel-host.js requires DTUAfterDarkDom.copenhagenParts');
+    }
 
     function getDeps() {
         try { return globalThis.DTUAfterDarkParticipantIntelHostDeps || null; } catch (e0) { return null; }
@@ -88,9 +93,9 @@
     }
 
     function getCurrentDTUSemester() {
-        var now = new Date();
-        var year = now.getFullYear();
-        var month = now.getMonth();
+        var now = copenhagenParts();
+        var year = now.year;
+        var month = now.month - 1;
         if (month >= 1 && month <= 6) return 'F' + year;
         if (month >= 7) return 'E' + year;
         return 'E' + (year - 1);

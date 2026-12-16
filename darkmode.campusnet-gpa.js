@@ -3,11 +3,17 @@
     var isTopWindow = globalThis.DTUAfterDarkDom.isTopWindow;
 
     var GPA_SIM_STORAGE_KEY = 'gpaSimEntries';
+    var GPA_GRADE_LETTERS = { 12: 'A', 10: 'B', 7: 'C', 4: 'D', 2: 'E', 0: 'Fx', '-3': 'F' };
     var GPA_EXCLUDED_ACTUAL_STORAGE_KEY = 'gpaExcludedActualRows';
     // The grade rows seen on the last visit, so a grade that arrived since gets a "New" mark once.
     var GRADES_SEEN_STORAGE_KEY = 'dtuCampusnetGradesSeenV1';
     var NEW_GRADES_MAX = 8;
     var PLANNED_GRADE_NEW_KEY = 'dtuAfterDarkPlannedGradeAdded'; // New label on Add planned grade until first used
+    var TARGET_GPA_NEW_KEY = 'dtuAfterDarkTargetGpaOpened'; // New label on Target GPA until first used
+    var GPA_TARGET_STORAGE_KEY = 'gpaTargetV1'; // {target, ects} as typed; absent when the row is closed
+    // Target GPA is held back until Daniel is happy with it (2026-12-16, before 9.3.6): no button, no row.
+    // Set to true to show it again.
+    var TARGET_GPA_SHOWN = false;
     var _newGradeKeys = null;
     var DANISH_GRADES = [12, 10, 7, 4, 2, 0, -3];
 
@@ -79,7 +85,8 @@
             || row.classList.contains('gpa-projected-row')
             || row.classList.contains('gpa-sim-row')
             || row.classList.contains('gpa-sim-add-row')
-            || row.classList.contains('gpa-sim-disclaimer-row')) return null;
+            || row.classList.contains('gpa-sim-disclaimer-row')
+            || row.classList.contains('gpa-target-row')) return null;
         var cells = row.querySelectorAll('td');
         if (cells.length < 4) return null;
 
@@ -117,6 +124,14 @@
             seen.set(entry.baseSignature, occurrence);
             entry.signature = entry.baseSignature + '|occ:' + occurrence;
             entries.push(entry);
+        });
+        // A hidden course is saved under its language-proof key: CampusNet writes the title and term
+        // in Danish or English, so a key with them lost the choice when the student switched language.
+        // The old key (title and term) still counts, so earlier choices hold.
+        var keys = campusnetGradeSeenKeys(entries);
+        entries.forEach(function (entry, i) {
+            entry.legacySignature = entry.signature;
+            entry.signature = 'k:' + keys[i];
         });
         return entries;
     }
@@ -172,7 +187,7 @@
         var excludedCount = 0;
 
         entries.forEach(function (entry) {
-            entry.excluded = excludedSet.has(entry.signature);
+            entry.excluded = excludedSet.has(entry.signature) || excludedSet.has(entry.legacySignature);
             if (entry.excluded) excludedCount++;
         });
 
@@ -260,11 +275,102 @@
             label: label,
             grade: createCampusnetGpaCell(
                 'text-align: right; padding-right: 5px; font-weight: bold; white-space: nowrap;', gradeText),
-            ects: createCampusnetGpaCell(
-                'text-align: right; padding-right: 5px; font-weight: bold;', ectsText),
+            ects: setGpaEctsText(createCampusnetGpaCell(
+                'text-align: right; padding-right: 5px; font-weight: bold;', ''), ectsText),
             note: createCampusnetGpaCell(
                 noteCss || 'text-align: right; padding-right: 5px; font-size: 11px;', noteText)
         };
+    }
+
+    // Our rows copy DTU's own grade rows, so they line up in every browser, zoom and font:
+    // per column the alignment, side padding and text size of DTU's first grade row.
+    function getDtuColumnLayout() {
+        var table = getCampusnetGradesTable();
+        if (!table || typeof getComputedStyle !== 'function') return null;
+        var rows = table.querySelectorAll('tr');
+        for (var i = 0; i < rows.length; i++) {
+            var row = rows[i];
+            if (!row.children || row.children.length < 5) continue;
+            if ((row.getAttribute && row.getAttribute('data-dtu-ext')) || (row.classList && row.classList.contains('gradesListHeader'))) continue;
+            var cols = [];
+            for (var c = 0; c < 5; c++) {
+                var s = getComputedStyle(row.children[c]);
+                cols.push({ align: s.textAlign === 'start' ? 'left' : s.textAlign, left: s.paddingLeft, right: s.paddingRight, size: s.fontSize });
+            }
+            return cols;
+        }
+        return null;
+    }
+
+    // A cell's own font size (a small note) stays; the rest take DTU's.
+    function alignGpaRowToDtu(tr) {
+        var cols = tr && getDtuColumnLayout();
+        if (!cols) return tr;
+        var col = 0;
+        Array.prototype.forEach.call(tr.children, function (cell) {
+            var span = cell.colSpan || 1;
+            var first = cols[col];
+            var last = cols[Math.min(col + span - 1, cols.length - 1)];
+            if (first) {
+                setCampusnetGpaStyles(cell, [['text-align', first.align], ['padding-left', first.left], ['padding-right', last.right]], 'important');
+                if (!cell.style.fontSize) cell.style.setProperty('font-size', first.size, 'important');
+            }
+            col += span;
+        });
+        return tr;
+    }
+
+    // DTU writes whole ECTS as "5" plus a hidden ".0", so the column lines up on the decimal point.
+    function makeGpaHiddenDecimal() {
+        var span = document.createElement('span');
+        span.setAttribute('data-dtu-ext', '1');
+        span.setAttribute('aria-hidden', 'true');
+        span.style.setProperty('visibility', 'hidden', 'important');
+        span.textContent = '.0';
+        return span;
+    }
+
+    function setGpaEctsText(cell, value) {
+        cell.textContent = value == null ? '' : String(value);
+        var n = Number(value);
+        if (value !== '' && value != null && isFinite(n) && n % 1 === 0) cell.appendChild(makeGpaHiddenDecimal());
+        return cell;
+    }
+
+    // One look for every field we add: an underline, DTU's own text, digits in the column.
+    function styleGpaField(el, align) {
+        var dark = isDarkMode();
+        var rest = '1px solid rgba(128, 128, 128, 0.7)';
+        var focus = '1px solid ' + (dark ? 'var(--dtu-ad-accent-mark-dark, #ff6b6b)' : 'var(--dtu-ad-accent-mark-light, #990000)');
+        setCampusnetGpaStyles(el, [
+            ['border', 'none'], ['border-bottom', rest], ['border-radius', '0'],
+            ['background-color', 'transparent'], ['padding', '3px 0'], ['min-height', '0'], ['height', 'auto'],
+            ['font', 'inherit'], ['font-weight', '400'], ['color', 'inherit'], ['text-align', align], ['box-sizing', 'border-box'],
+            ['box-shadow', 'none'], ['outline', 'none']
+        ], 'important');
+        if (el.tagName === 'SELECT') {
+            // No native arrow at the right, where the digits must end; a small chevron at the left instead.
+            var chevron = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="5"><path d="M0 0l4 5 4-5z" fill="#888"/></svg>');
+            el.style.setProperty('color-scheme', dark ? 'dark' : 'light', 'important');
+            setCampusnetGpaStyles(el, [['appearance', 'none'], ['-webkit-appearance', 'none'], ['-moz-appearance', 'none'],
+                ['background-image', 'url("' + chevron + '")'], ['background-repeat', 'no-repeat'], ['background-position', '0 50%'],
+                ['padding-left', '14px'], ['text-align-last', align], ['cursor', 'pointer']], 'important');
+        }
+        // Enter must never submit CampusNet's form: its first submit button is "Publish above results"
+        // (2026-12-16: Enter in a planned grade field published Daniel's grades).
+        el.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); }
+        });
+        // Focus: the line turns accent and thicker, drawn as a shadow so the row does not move.
+        el.addEventListener('focus', function () {
+            el.style.setProperty('border-bottom', focus, 'important');
+            el.style.setProperty('box-shadow', '0 1px 0 0 ' + focus.slice(10), 'important');
+        });
+        el.addEventListener('blur', function () {
+            el.style.setProperty('border-bottom', rest, 'important');
+            el.style.setProperty('box-shadow', 'none', 'important');
+        });
+        return el;
     }
 
     function createCampusnetGpaMessageRow(className, text, cssText, color) {
@@ -498,9 +604,12 @@
                     ev.stopPropagation();
                     var signature = btn.getAttribute('data-gpa-signature') || '';
                     if (!signature) return;
+                    var legacy = btn.getAttribute('data-gpa-legacy-signature') || '';
                     var signatures = new Set(readCampusnetExcludedActualGradeSignatures() || []);
-                    if (signatures.has(signature)) signatures.delete(signature);
-                    else signatures.add(signature);
+                    if (signatures.has(signature) || signatures.has(legacy)) {
+                        signatures.delete(signature);
+                        signatures.delete(legacy);
+                    } else signatures.add(signature);
                     writeCampusnetExcludedActualGradeSignatures(Array.from(signatures));
                     refreshCampusnetGpaDerivedOutputs();
                     syncCampusnetActualGradeExclusionControls();
@@ -509,6 +618,7 @@
             }
 
             setCampusnetGpaAttribute(btn, 'data-gpa-signature', entry.signature);
+            setCampusnetGpaAttribute(btn, 'data-gpa-legacy-signature', entry.legacySignature);
             applyCampusnetActualGradeExclusionState(entry, btn, entry.excluded);
         });
         markNewCampusnetGrades(summary.entries.filter(function (entry) { return entry && entry.cells && entry.cells.length >= 4; }));
@@ -686,9 +796,11 @@
             gpaRow.appendChild(tdDate);
         }
 
+        alignGpaRowToDtu(gpaRow);
         var lastRow = table.querySelector('tr:last-child');
         if (lastRow) lastRow.after(gpaRow);
         else table.appendChild(gpaRow);
+        updateGpaTarget();
     }
 
     // The estimate note belongs to Projected GPA, so it only shows while planned grades
@@ -731,7 +843,7 @@
                 name: nameInput ? nameInput.value : '',
                 grade: parseInt(gradeSelect.value, 10),
                 // An emptied field stays empty: saving 5 would invent credits the student never chose.
-                ects: parseFloat(ectsInput.value) > 0 ? parseFloat(ectsInput.value) : null
+                ects: parseGpaNumber(ectsInput.value) > 0 ? parseGpaNumber(ectsInput.value) : null
             });
         });
         localStorage.setItem(GPA_SIM_STORAGE_KEY, JSON.stringify(entries));
@@ -746,7 +858,7 @@
             var ectsInput = cells[3].querySelector('input');
             if (!gradeSelect || !ectsInput) return;
             var grade = parseInt(gradeSelect.value, 10);
-            var ects = parseFloat(ectsInput.value);
+            var ects = parseGpaNumber(ectsInput.value);
             if (isNaN(ects) || ects <= 0) return;
             entries.push({ numericGrade: grade, ects: ects, countsForGpa: true });
         });
@@ -788,6 +900,7 @@
         if (existingProjected) existingProjected.remove();
 
         syncGpaSimulatorDisclaimer(table);
+        updateGpaTarget();
         if (simECTS === 0) return;
         // Same totals as the GPA row: without a readable ignore list there is no honest projection.
         if (actualSummary.exclusionsUnreadable) return;
@@ -845,6 +958,7 @@
         projRow.appendChild(cells.grade);
         projRow.appendChild(cells.ects);
         projRow.appendChild(cells.note);
+        alignGpaRowToDtu(projRow);
 
         var gpaRow = table.querySelector('.gpa-row');
         if (gpaRow) gpaRow.after(projRow);
@@ -868,6 +982,7 @@
         codeInput.placeholder = 'Course num';
         codeInput.value = entry.code || '';
         codeInput.style.cssText = 'width: 96px;';
+        styleGpaField(codeInput, 'left');
         codeInput.addEventListener('input', function () { saveSimEntries(); });
         tdCode.appendChild(codeInput);
 
@@ -879,6 +994,7 @@
         nameInput.placeholder = 'Course name';
         nameInput.value = entry.name || '';
         nameInput.style.cssText = 'width: 100%;';
+        styleGpaField(nameInput, 'left');
         nameInput.addEventListener('input', function () { saveSimEntries(); });
         tdName.appendChild(nameInput);
 
@@ -886,12 +1002,16 @@
         var gradeSelect = document.createElement('select');
         gradeSelect.className = 'gpa-sim-select';
         gradeSelect.setAttribute('data-dtu-ext', '1');
-        gradeSelect.style.cssText = 'width: 72px; max-width: 100%;';
+        gradeSelect.style.cssText = 'width: auto; max-width: 100%;';
+        styleGpaField(gradeSelect, 'right');
         DANISH_GRADES.forEach(function (g) {
             var option = document.createElement('option');
             option.setAttribute('data-dtu-ext', '1');
+            // The open list is drawn by the browser on white unless each option says its colours.
+            setCampusnetGpaStyles(option, [['background-color', isDarkMode() ? '#2d2d2d' : '#ffffff'], ['color', isDarkMode() ? '#e0e0e0' : '#1a1a1a']], 'important');
             option.value = g.toString();
-            option.textContent = g === 2 ? '02' : g === 0 ? '00' : g.toString();
+            // As DTU's own rows write grades: number and ECTS letter.
+            option.textContent = (g === 2 ? '02' : g === 0 ? '00' : g.toString()) + ' (' + GPA_GRADE_LETTERS[g] + ')';
             if (g === entry.grade) option.selected = true;
             gradeSelect.appendChild(option);
         });
@@ -900,15 +1020,19 @@
 
         var tdECTS = createCampusnetGpaCell('text-align: right; padding-right: 8px;', '');
         var ectsInput = document.createElement('input');
-        ectsInput.type = 'number';
+        ectsInput.type = 'text';
+        ectsInput.inputMode = 'decimal';
         ectsInput.className = 'gpa-sim-input';
         ectsInput.setAttribute('data-dtu-ext', '1');
         ectsInput.min = '1';
         ectsInput.max = '60';
         ectsInput.value = entry.ects == null ? '' : entry.ects;
-        ectsInput.style.cssText = 'width: 67px; max-width: 100%; text-align: left; padding-left: 10px; padding-right: 22px; box-sizing: border-box;';
+        ectsInput.style.cssText = 'width: 56px; max-width: 100%;'; // plus the hidden ".0", inside DTU's ECTS column in any font
+        styleGpaField(ectsInput, 'right');
         ectsInput.addEventListener('input', function () { saveSimEntries(); updateProjectedGPA(); });
         tdECTS.appendChild(ectsInput);
+        tdECTS.appendChild(makeGpaHiddenDecimal());
+        tdECTS.style.setProperty('white-space', 'nowrap', 'important'); // the hidden ".0" must not wrap under the field
 
         var tdAction = createCampusnetGpaCell('text-align: right; width: 56px;', '');
         tdAction.style.setProperty('padding-left', '8px', 'important');
@@ -933,13 +1057,149 @@
         tr.appendChild(tdECTS);
         tr.appendChild(tdAction);
 
-        return tr;
+        return alignGpaRowToDtu(tr);
+    }
+
+    // The outlined control beside CampusNet's own "Only show passed courses" (design C, 2026-09-30).
+    function styleGpaOutlineButton(btn, plus) {
+        var dark = isDarkMode();
+        var restingBorder = dark ? '#505050' : '#b8b8b8';
+        var accentMark = dark ? 'var(--dtu-ad-accent-mark-dark, #ff6b6b)' : 'var(--dtu-ad-accent-mark-light, #990000)';
+        setCampusnetGpaStyles(btn, [
+            ['display', 'inline-flex'], ['align-items', 'center'], ['gap', '6px'],
+            ['height', '30px'], ['margin', '0 0 0 16px'], ['padding', '0 12px'],
+            ['border', '1px solid ' + restingBorder], ['border-radius', '4px'],
+            ['background', 'transparent'], ['background-color', 'transparent'],
+            ['color', dark ? '#e0e0e0' : '#1a1a1a'], ['font-size', '13px'], ['font-weight', '400'],
+            ['line-height', '1'], ['vertical-align', 'middle'], ['cursor', 'pointer'], ['box-shadow', 'none']
+        ], 'important');
+        if (plus) {
+            setCampusnetGpaStyles(plus, [
+                ['font-size', '16px'],
+                ['line-height', '1'],
+                ['color', accentMark]
+            ], 'important');
+        }
+        ['mouseenter', 'focus'].forEach(function (type) {
+            btn.addEventListener(type, function () { btn.style.setProperty('border-color', accentMark, 'important'); });
+        });
+        ['mouseleave', 'blur'].forEach(function (type) {
+            btn.addEventListener(type, function () {
+                btn.style.setProperty('border-color', btn.getAttribute('aria-expanded') === 'true' ? accentMark : restingBorder, 'important');
+            });
+        });
+        // A toggle (aria-expanded) shows when it is on: accent border and a faint accent tint.
+        btn._dtuSyncPressed = function () {
+            var on = btn.getAttribute('aria-expanded') === 'true';
+            var tint = on ? 'rgba(var(--dtu-ad-accent-rgb, 153, 0, 0), ' + (dark ? '0.18' : '0.08') + ')' : 'transparent';
+            setCampusnetGpaStyles(btn, [['border-color', on ? accentMark : restingBorder], ['background', tint], ['background-color', tint]], 'important');
+        };
+        btn._dtuSyncPressed();
+    }
+
+    // Target GPA (2026-12-16): the average still needed on the ECTS left to reach a target.
+    // weighted and ects: what counts now (ignored courses out, planned grades in).
+    function gpaTargetOutcome(weighted, ects, target, remaining) {
+        if (!(remaining > 0) || !(target >= -3 && target <= 12)) return null;
+        var total = ects + remaining;
+        var need = (target * total - weighted) / remaining;
+        if (need > 12) return { kind: 'unreachable', value: (weighted + 12 * remaining) / total };
+        if (need <= 2) return { kind: 'any-pass', value: (weighted + 2 * remaining) / total };
+        return { kind: 'need', value: need };
+    }
+
+    function gpaTargetText(outcome, remaining) {
+        if (!outcome) return 'Type a target and the ECTS you still have to take';
+        var ects = String(remaining).replace(/\.0+$/, '') + ' ECTS';
+        if (outcome.kind === 'unreachable') return 'Not reachable: 12 in all ' + ects + ' gives ' + outcome.value.toFixed(2);
+        if (outcome.kind === 'any-pass') return '02 in all ' + ects + ' still gives ' + outcome.value.toFixed(2);
+        return 'Average ' + outcome.value.toFixed(2) + ' needed on ' + ects;
+    }
+
+    function readGpaTarget() {
+        try {
+            var v = JSON.parse(localStorage.getItem(GPA_TARGET_STORAGE_KEY) || 'null');
+            return v && typeof v === 'object' ? { target: String(v.target || ''), ects: String(v.ects || '') } : null;
+        } catch (e) { return null; }
+    }
+
+    function writeGpaTarget(value) {
+        try {
+            if (value) localStorage.setItem(GPA_TARGET_STORAGE_KEY, JSON.stringify(value));
+            else localStorage.removeItem(GPA_TARGET_STORAGE_KEY);
+        } catch (e) { }
+    }
+
+    function parseGpaNumber(text) {
+        var s = String(text || '').trim().replace(',', '.');
+        return s === '' ? NaN : Number(s);
+    }
+
+    function createGpaTargetRow(saved) {
+        var tr = document.createElement('tr');
+        tr.className = 'gpa-target-row';
+        tr.setAttribute('data-dtu-ext', '1');
+        var cells = createCampusnetGpaCells('Target GPA', '', '', '');
+        // The answer sits beside the label, where the row has room; the inputs line up with grade and ECTS.
+        var result = document.createElement('span');
+        result.className = 'gpa-target-result';
+        result.setAttribute('data-dtu-ext', '1');
+        result.setAttribute('aria-live', 'polite');
+        result.style.cssText = 'font-weight: normal; margin-left: 12px;';        cells.label.appendChild(result);
+        function numberInput(cls, label, value, placeholder) {
+            var input = document.createElement('input');
+            input.type = 'text';
+            input.inputMode = 'decimal';
+            input.className = 'gpa-sim-input ' + cls;
+            input.setAttribute('data-dtu-ext', '1');
+            input.setAttribute('aria-label', label);
+            input.placeholder = placeholder;
+            input.value = value || '';
+            input.style.cssText = 'width: 67px; max-width: 100%;';
+            styleGpaField(input, 'right');
+            input.addEventListener('input', function () {
+                writeGpaTarget({ target: tr.querySelector('.gpa-target-input').value, ects: tr.querySelector('.gpa-target-ects').value });
+                updateGpaTarget();
+            });
+            return input;
+        }
+        cells.grade.appendChild(numberInput('gpa-target-input', 'Target GPA', saved.target, 'target'));
+        cells.ects.appendChild(numberInput('gpa-target-ects', 'ECTS still to take', saved.ects, 'ECTS'));
+        cells.ects.querySelector('input').style.setProperty('width', '56px');
+        cells.ects.appendChild(makeGpaHiddenDecimal());
+        cells.ects.style.setProperty('white-space', 'nowrap', 'important'); // the hidden ".0" must not wrap under the field
+        // On the page colour: CampusNet's row striping would put a grey band behind it in dark mode.
+        [tr, cells.label, cells.grade, cells.ects, cells.note].forEach(function (el) {
+            setCampusnetGpaStyles(el, [['background', 'transparent'], ['background-color', 'transparent']], 'important');
+        });
+        [cells.label, cells.grade, cells.ects, cells.note].forEach(function (cell) { tr.appendChild(cell); });
+        return alignGpaRowToDtu(tr);
+    }
+
+    // Puts the row under the GPA rows when a target is saved, fills in its answer, removes it otherwise.
+    function updateGpaTarget() {
+        var table = getCampusnetGradesTable();
+        if (!table) return;
+        var row = table.querySelector('.gpa-target-row');
+        var saved = TARGET_GPA_SHOWN ? readGpaTarget() : null;
+        var anchor = table.querySelector('.gpa-projected-row') || table.querySelector('.gpa-row');
+        if (!saved || !anchor) { if (row) row.remove(); return; }
+        if (!row) row = createGpaTargetRow(saved);
+        if (anchor.nextSibling !== row) anchor.after(row);
+        var summary = getCampusnetActualGradeSummary(table);
+        var result = row.querySelector('.gpa-target-result');
+        if (summary.exclusionsUnreadable) { result.textContent = 'Ignored courses could not be read'; return; }
+        var totals = calculateCampusnetWeightedGpa(
+            summary.entries.filter(function (entry) { return !entry.excluded; }).concat(getCampusnetSimGradeEntries(table)));
+        var remaining = parseGpaNumber(saved.ects);
+        result.textContent = gpaTargetText(gpaTargetOutcome(totals.totalWeighted, totals.totalECTS, parseGpaNumber(saved.target), remaining), remaining);
+        result.style.setProperty('color', isDarkMode() ? '#e0e0e0' : '#1f2937', 'important');
     }
 
     function insertGPASimulator() {
         if (!isTopWindow()) return;
         if (!isFeatureEnabled()) {
-            document.querySelectorAll('.gpa-sim-row, .gpa-sim-add-row, .gpa-sim-add-btn, .gpa-projected-row, .gpa-sim-disclaimer-row, .gpa-sim-unread-row').forEach(function (el) {
+            document.querySelectorAll('.gpa-sim-row, .gpa-sim-add-row, .gpa-sim-add-btn, .gpa-projected-row, .gpa-sim-disclaimer-row, .gpa-sim-unread-row, .gpa-target-row, .gpa-target-btn').forEach(function (el) {
                 el.remove();
             });
             document.querySelectorAll('[data-gpa-controls-flex="1"]').forEach(function (el) {
@@ -947,6 +1207,7 @@
                 el.style.removeProperty('display');
                 el.style.removeProperty('align-items');
                 el.style.removeProperty('flex-wrap');
+                el.style.removeProperty('margin-top');
             });
             return;
         }
@@ -984,27 +1245,31 @@
         addBtn.appendChild(label);
         var isNew = globalThis.DTUAfterDarkDom.newLabel(PLANNED_GRADE_NEW_KEY); // until the first planned grade
         if (isNew) addBtn.appendChild(isNew);
-        var dark = isDarkMode();
-        var restingBorder = dark ? '#505050' : '#b8b8b8';
-        var accentMark = dark ? 'var(--dtu-ad-accent-mark-dark, #ff6b6b)' : 'var(--dtu-ad-accent-mark-light, #990000)';
-        setCampusnetGpaStyles(addBtn, [
-            ['display', 'inline-flex'], ['align-items', 'center'], ['gap', '6px'],
-            ['height', '30px'], ['margin', '0 0 0 16px'], ['padding', '0 12px'],
-            ['border', '1px solid ' + restingBorder], ['border-radius', '4px'],
-            ['background', 'transparent'], ['background-color', 'transparent'],
-            ['color', dark ? '#e0e0e0' : '#1a1a1a'], ['font-size', '13px'], ['font-weight', '400'],
-            ['line-height', '1'], ['vertical-align', 'middle'], ['cursor', 'pointer'], ['box-shadow', 'none']
-        ], 'important');
-        setCampusnetGpaStyles(plus, [
-            ['font-size', '16px'],
-            ['line-height', '1'],
-            ['color', accentMark]
-        ], 'important');
-        ['mouseenter', 'focus'].forEach(function (type) {
-            addBtn.addEventListener(type, function () { addBtn.style.setProperty('border-color', accentMark, 'important'); });
-        });
-        ['mouseleave', 'blur'].forEach(function (type) {
-            addBtn.addEventListener(type, function () { addBtn.style.setProperty('border-color', restingBorder, 'important'); });
+        styleGpaOutlineButton(addBtn, plus);
+
+        var targetBtn = document.createElement('button');
+        targetBtn.type = 'button';
+        targetBtn.className = 'gpa-target-btn';
+        targetBtn.setAttribute('data-dtu-ext', '1');
+        var targetLabel = document.createElement('span');
+        targetLabel.setAttribute('data-dtu-ext', '1');
+        targetLabel.textContent = 'Target GPA';
+        targetBtn.appendChild(targetLabel);
+        var targetNew = globalThis.DTUAfterDarkDom.newLabel(TARGET_GPA_NEW_KEY);
+        if (targetNew) targetBtn.appendChild(targetNew);
+        targetBtn.setAttribute('aria-expanded', readGpaTarget() ? 'true' : 'false');
+        styleGpaOutlineButton(targetBtn, null);
+        targetBtn.addEventListener('click', function (e) {
+            e.preventDefault();
+            globalThis.DTUAfterDarkDom.markNewLabelSeen(TARGET_GPA_NEW_KEY);
+            var open = !readGpaTarget();
+            writeGpaTarget(open ? { target: '', ects: '' } : null);
+            targetBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            targetBtn._dtuSyncPressed();
+            setSuppressHeavyWork(true);
+            try { updateGpaTarget(); } finally { setSuppressHeavyWork(false); }
+            var first = open && table.querySelector('.gpa-target-input');
+            if (first && first.focus) first.focus();
         });
         addBtn.addEventListener('click', function (e) {
             e.preventDefault();
@@ -1018,11 +1283,9 @@
                 if (unreadRow) unreadRow.remove();
                 var newEntry = { code: '', name: '', grade: 7, ects: 5 };
                 newRow = createSimRow(newEntry);
-                // :last-of-type matches by tag, not class, so take the last row of the list.
-                var simRows = table.querySelectorAll('.gpa-sim-row');
-                var lastSimRow = simRows.length ? simRows[simRows.length - 1] : null;
-                if (lastSimRow) lastSimRow.after(newRow);
-                else addRow.after(newRow);
+                // Newest on top, under the header (Daniel, 2026-12-16), like DTU's newest-first rows;
+                // the saved order follows, so a reload keeps it.
+                addRow.after(newRow);
                 saveSimEntries();
                 updateProjectedGPA();
             } finally {
@@ -1041,13 +1304,19 @@
             controlsHost.style.setProperty('display', 'flex', 'important');
             controlsHost.style.setProperty('align-items', 'center', 'important');
             controlsHost.style.setProperty('flex-wrap', 'wrap', 'important');
+            // CampusNet puts this line straight under the Education select; the 30px buttons need air.
+            controlsHost.style.setProperty('margin-top', '8px', 'important');
             controlsHost.appendChild(addBtn);
+            targetBtn.style.setProperty('margin', '0 0 0 8px', 'important');
+            if (TARGET_GPA_SHOWN) controlsHost.appendChild(targetBtn);
         } else {
             // CampusNet changed its controls: keep the button in its own row instead.
             var addTd = createCampusnetGpaCell('text-align: left; padding: 6px 0;', '');
             addTd.colSpan = 5;
             addBtn.style.setProperty('margin', '0', 'important');
             addTd.appendChild(addBtn);
+            targetBtn.style.setProperty('margin', '0 0 0 8px', 'important');
+            if (TARGET_GPA_SHOWN) addTd.appendChild(targetBtn);
             addRow.appendChild(addTd);
         }
 
@@ -1075,6 +1344,7 @@
         if (savedEntries.length > 0) {
             updateProjectedGPA();
         }
+        updateGpaTarget();
     }
 
     try {

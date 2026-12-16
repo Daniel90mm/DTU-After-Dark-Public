@@ -526,6 +526,11 @@
                     'text-decoration'
                 ]
             );
+            // Menu links in the same near-black as DTU's own My courses links (Daniel, 2026-12-16: "black on white").
+            document.querySelectorAll('.nav__dropdown a').forEach(function (a) {
+                if (!a || !a.style) return;
+                a.style.setProperty('color', 'rgb(55, 55, 55)', 'important');
+            });
             applyCampusnetAccentElements();
             return;
         }

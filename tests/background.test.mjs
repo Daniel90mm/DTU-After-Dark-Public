@@ -64,6 +64,24 @@ function gradeTable(rows) {
     return '<table>' + rows.map(([label, count]) => `<tr><td>${label}</td><td>${count}</td></tr>`).join('') + '</table>';
 }
 
+test('default grade semesters use the Danish date at a month boundary', () => {
+    const NOW = Date.UTC(2026, 5, 30, 23, 30); // 1 July 00:30 in Copenhagen, still 30 June in UTC.
+    class BrowserLocalDate extends Date {
+        constructor(...args) { super(...(args.length ? args : [NOW])); }
+        getFullYear() { return 2026; }
+        getMonth() { return 5; }
+        static now() { return NOW; }
+    }
+    const { api: gradesApi } = loadModuleInternals('background.grades.js', ['buildDefaultSemesters'], {
+        Date: BrowserLocalDate,
+        DTUAfterDarkShared: {
+            fetchWithTimeLimit() { },
+            decodeBasicHtmlEntities(text) { return String(text || ''); }
+        }
+    });
+    assert.equal(gradesApi.buildDefaultSemesters()[0], 'Winter-2026');
+});
+
 test('course code variants cover both karakterer URL forms', () => {
     assert.deepEqual(plain(api.getCourseCodeVariants('02450')), ['02450', '02450-1']);
     assert.deepEqual(plain(api.getCourseCodeVariants('34721-1')), ['34721-1', '34721']);

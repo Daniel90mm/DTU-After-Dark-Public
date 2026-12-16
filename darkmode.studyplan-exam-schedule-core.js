@@ -391,7 +391,9 @@
     }
 
     // One outcome for a course in a January or June/July/August period. month is
-    // the course's own month from the planner (1, 6, 7 or 8). A date is
+    // the course's own month from the planner (1, 6, 7 or 8). A basket course
+    // for the summer period has no month yet, so the course page's own
+    // placement supplies it when it names one summer month. A date is
     // suggested when DTU's table names the course, or when the course page puts
     // the exam on the last day of the 3 weeks and DTU's table has exactly one
     // exam day for that month's 3-week courses.
@@ -399,6 +401,11 @@
         if (!fields) return outcome('unconfirmed', null, null, null, period ? 'course page for ' + yearLabel(academicYearOf(period)) + ' could not be read' : 'course page could not be read');
         var format = examFormat(fields);
         if (TEACHER_RE.test(fields.name)) return outcome('teacher', format, null, null, null);
+        if (!month && period && period.season === 'S') {
+            var placement = schedulePlacementText(fields);
+            var summerMonths = [6, 7, 8].filter(function (m) { return MONTH_WORDS[m].test(placement); });
+            if (summerMonths.length === 1) month = summerMonths[0];
+        }
         if (!period || !month) return outcome('unconfirmed', format, null, null, 'the planner does not say which 3-week period');
         var section = findExamSection(sections, period, month);
         if (section) {
@@ -463,8 +470,10 @@
         if (!codes.length && !SEASON_WORDS.E.test(placement) && !SEASON_WORDS.F.test(placement)) codes = slotCodes(fields.examText);
         var out = [];
         var placedAny = false;
-        function keep(label, period, section, result) {
-            if (sectionOver(section, todayIso) || (!section && periodStartIso(period) <= todayIso)) return;
+        function keep(label, period, section, result, month) {
+            // A 3-week course's period starts with its own month: a July course is still ahead in June.
+            var startIso = month && month !== 1 ? period.year + '-' + String(month).padStart(2, '0') + '-01' : periodStartIso(period);
+            if (sectionOver(section, todayIso) || (!section && startIso <= todayIso)) return;
             out.push({ label: label, result: result });
         }
         [{ season: 'E', year: start }, { season: 'F', year: start + 1 }].forEach(function (period) {
@@ -479,7 +488,7 @@
             placedAny = true;
             var period = { season: month === 1 ? 'J' : 'S', year: start + 1 };
             keep(MONTH_NAMES[month] + ' ' + period.year, period, findExamSection(sections, period, month),
-                resolveThreeWeekExam(code, fields, sections, period, month));
+                resolveThreeWeekExam(code, fields, sections, period, month), month);
         });
         // Off DTU's normal schedule (mostly PhD courses): say what the page says, under the catalogue year.
         if (!placedAny) out.push({ label: yearLabel(fields.volume), result: unplacedExam(fields) });

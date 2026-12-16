@@ -528,6 +528,40 @@ test('fits your plan: a basket course weighed for summer counts at its own month
     assert.deepEqual(plain(fit.schedule), [], 'a 3-week course has no schedule slot to share');
 });
 
+test('a basket summer course takes the month its course page places it in', async () => {
+    const juneFields = {
+        scheduleText: 'June', examText: 'The last day of the 3-weeks teaching',
+        assessmentText: 'Written examination', durationText: '', name: 'June course', volume: '2026-2027'
+    };
+    const period = { key: '2027-summer', season: 'S', year: 2027 };
+
+    // The planner has no month for a summer basket course; the course page does.
+    const resolved = plain(core.resolveThreeWeekExam('34539', juneFields, sections, period, null));
+    assert.equal(resolved.status, 'suggested');
+    assert.equal(resolved.date, '2027-06-24');
+    assert.equal(resolved.grading, '2027-07-22');
+
+    const { api } = extractFunctions('darkmode.studyplan-exam-schedule.js', ['loadBasket'], {
+        prelude: 'var _state = null;',
+        globals: {
+            getCore: () => core,
+            basketCourses: () => [{ code: '34539', name: 'June course', seasons: ['S'] }],
+            todayIso: () => '2026-11-11',
+            loadCourseFields: () => Promise.resolve(juneFields),
+            refreshRows() { }
+        }
+    });
+    const state = {
+        groups: [{ key: '2027-summer', label: 'June/July/August 2027', period }],
+        basket: null
+    };
+    await api.loadBasket(state, { sections });
+    assert.equal(state.basket[0].exams[0].key, '2027-summer');
+    assert.equal(state.basket[0].exams[0].row.status, 'suggested');
+    assert.equal(state.basket[0].exams[0].row.date, '2027-06-24');
+    assert.equal(state.basket[0].exams[0].row.grading, '2027-07-22');
+});
+
 test('periods after the covered ones are listed for the student\'s own dates', () => {
     const periods = ['13 weeks autumn 2026', 'January 2027', '13 weeks spring 2027', 'June/July/August 2027', '13 weeks autumn 2027',
         'January 2028', '13 weeks spring 2028', '13 weeks autumn 2028']

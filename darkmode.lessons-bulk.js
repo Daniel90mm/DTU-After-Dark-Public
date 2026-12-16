@@ -67,6 +67,7 @@
     var _lessonsBulkHistory = globalThis.DTUAfterDarkLessonsBulkHistory;
     if (!_lessonsBulkHistory) throw new Error('darkmode.lessons-bulk.js requires darkmode.lessons-bulk.history.js');
     var getLessonsTocFileModified = _lessonsBulkFetch.getLessonsTocFileModified;
+    var fetchFileServerSig = _lessonsBulkFetch.fetchFileServerSig;
     var _lessonsBulkVideo = globalThis.DTUAfterDarkLessonsBulkVideo;
     if (!_lessonsBulkVideo) throw new Error('darkmode.lessons-bulk.js requires darkmode.lessons-bulk.video.js');
     // Section key to its video summary ({count, bytes, unknown}) for the course on screen.
@@ -478,7 +479,7 @@
                 var firstIds = parseLessonsTopicIds(unitUrls[0]);
                 if (firstIds) tocOrgUnitId = firstIds.orgUnitId;
             }
-            var tocIndex = await loadLessonsTocIndex(tocOrgUnitId);
+            var tocIndex = await loadLessonsTocIndex(tocOrgUnitId, true);
             throwIfLessonsBulkAborted();
             setLessonsBulkStatus(rootEl, 'Scanning lesson pages for downloadable files...', 'work');
             // Each file goes in the ZIP under its course contents folders; without the contents
@@ -608,7 +609,17 @@
             var sinceText = history.sinceLabel(record);
             var onlyNew = !!record && rootEl.getAttribute('data-lbd-mode') !== 'all';
             var fileKey = function (u) { return history.itemKey('f', u); };
-            var fileSig = function (u) { return getLessonsTocFileModified(tocIndex, u); };
+            // A file the course contents give no date (linked from a page) is versioned by the server's ETag.
+            var serverSig = new Map();
+            var undated = bundledUrls.filter(function (u) { return !getLessonsTocFileModified(tocIndex, u); });
+            if (undated.length && onlyNew) setLessonsBulkStatus(rootEl, 'Checking which files changed', 'work');
+            for (var si = 0; si < undated.length; si += 4) {
+                var part = undated.slice(si, si + 4);
+                var sigs = await Promise.all(part.map(fetchFileServerSig));
+                part.forEach(function (u, k) { if (sigs[k]) serverSig.set(u, sigs[k]); });
+                throwIfLessonsBulkAborted();
+            }
+            var fileSig = function (u) { return getLessonsTocFileModified(tocIndex, u) || serverSig.get(u) || ''; };
             var entryKey = function (e) { return history.itemKey('a', e.path); };
             var entrySigs = new Map();
             activity.entries.forEach(function (e) { entrySigs.set(e, history.entrySig(e)); });

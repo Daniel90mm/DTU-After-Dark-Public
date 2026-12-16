@@ -1,7 +1,12 @@
 (function () {
     'use strict';
-    var markExt = globalThis.DTUAfterDarkDom.markExt;
-    var isTopWindow = globalThis.DTUAfterDarkDom.isTopWindow;
+    var dom = globalThis.DTUAfterDarkDom;
+    var markExt = dom.markExt;
+    var isTopWindow = dom.isTopWindow;
+    var deepQueryAll = dom.deepQueryAll;
+    if (typeof deepQueryAll !== 'function') {
+        throw new Error('darkmode.smart-room-linker.js requires DTUAfterDarkDom.deepQueryAll');
+    }
 
     var MAZEMAP_CAMPUS_ID = 89; // DTU Lyngby
     var MAZEMAP_RESOLVE_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
@@ -15,9 +20,15 @@
     var smartRoomLinkerLastScanTs = 0;
     var smartRoomLinkerDidFullScan = false;
     var smartRoomLinkerTooltipEl = null;
-    var smartRoomLinkerScannedShadowRoots = new WeakSet();
+    // Shadow roots are remembered per feature combination: a root scanned with
+    // room links off (or course links off) must be scanned again when that
+    // feature is switched on.
+    var smartRoomLinkerScannedShadowRoots = new WeakMap();
     var smartRoomLinkerHtmlBlockProbeTimer = null;
     var smartRoomLinkerShadowSweepTimer = null;
+    // Set when links are removed: the next full scan (the feature switched back on) also re-seeds
+    // the shadow roots, or links inside D2L components came back only after a reload.
+    var smartLinkerNeedsShadowSweep = false;
     var smartRoomLinkerGlobalClickBound = false;
     var mazemapResolveCache = {};
     // Course-number links (Learn and CampusNet only): code to course name from
@@ -919,8 +930,22 @@
         }
         if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
         if (isInsideD2lCard(parent)) raiseAboveCardLink(frag);
+        var added = Array.prototype.slice.call(frag.childNodes).filter(function (n) { return n.nodeType === 1; });
         parent.replaceChild(frag, textNode);
+        added.forEach(fitSmartLinkToBackground);
         return matches.length;
+    }
+
+    // Our link blue is for plain page text. On a coloured band (CampusNet's red box header, 2026-12-16: blue on
+    // dark red, contrast 1.95) it would be hard to read: there the link takes the text colour DTU gave that band,
+    // keeping its dotted underline.
+    function fitSmartLinkToBackground(anchor) {
+        if (!anchor || !anchor.style || !anchor.parentElement) return;
+        var bg = dom.solidBackgroundBehind(anchor.parentElement);
+        var fg = dom.parseRgb(getComputedStyle(anchor).color);
+        if (!bg || !fg || dom.contrastRatio(fg, bg) >= 3) return;
+        anchor.style.setProperty('color', 'inherit', 'important');
+        anchor.style.setProperty('border-bottom-color', 'currentColor', 'important');
     }
 
     // A D2L card (My Courses tile) lays its own link over the whole card, so a click on our link opened the course
@@ -1167,8 +1192,13 @@
     function scheduleSmartRoomLinkerScan(rootNode, delayMs) {
         if (!shouldRunSmartLinkerInThisWindow()) return;
         ensureSmartCourseCatalogue();
-        if (!rootNode) smartRoomLinkerPendingFull = true;
-        else if (smartRoomLinkerPendingRoots.indexOf(rootNode) < 0) smartRoomLinkerPendingRoots.push(rootNode);
+        if (!rootNode) {
+            smartRoomLinkerPendingFull = true;
+            if (smartLinkerNeedsShadowSweep) {
+                smartLinkerNeedsShadowSweep = false;
+                scheduleSmartRoomLinkerShadowSweep((delayMs || 420) + 60);
+            }
+        } else if (smartRoomLinkerPendingRoots.indexOf(rootNode) < 0) smartRoomLinkerPendingRoots.push(rootNode);
         if (smartRoomLinkerTimer) return;
         smartRoomLinkerTimer = setTimeout(function () {
             smartRoomLinkerTimer = null;
@@ -1192,9 +1222,11 @@
     function seedSmartRoomLinkerShadowRoot(shadowRoot) {
         if (!shadowRoot || shadowRoot.nodeType !== 11) return;
         if (window.location.hostname !== 'learn.inside.dtu.dk') return;
-        if (!shouldRunSmartLinkerInThisWindow()) return;
-        if (smartRoomLinkerScannedShadowRoots.has(shadowRoot)) return;
-        smartRoomLinkerScannedShadowRoots.add(shadowRoot);
+        var featureMask = (shouldRunSmartRoomLinkerInThisWindow() ? 1 : 0)
+            | (shouldRunSmartCourseLinkerInThisWindow() ? 2 : 0);
+        if (!featureMask) return;
+        if (smartRoomLinkerScannedShadowRoots.get(shadowRoot) === featureMask) return;
+        smartRoomLinkerScannedShadowRoots.set(shadowRoot, featureMask);
 
         try {
             var targets = [];
@@ -1229,6 +1261,29 @@
             if ((Date.now() - start) > 35) break;
             node = walker.nextNode();
         }
+    }
+
+    // Text drawn into a D2L shadow root after the first sweep (the My Courses tiles) was never linked in light mode:
+    // nothing watched the shadow roots there (Daniel, 2026-12-16). Each new D2L shadow root is watched for a few
+    // seconds while it fills in.
+    var SHADOW_FILL_WATCH_MS = 8000;
+    function watchNewShadowRoot(e) {
+        // Dark mode: the dark engine's rescans link them (17 to 19 of 19 tiles in 6 s, measured 2026-12-16); this
+        // watcher added nothing there.
+        if (isDarkModeEnabled() || !shouldRunSmartLinkerInThisWindow()) return;
+        var host = e && e.composedPath ? e.composedPath()[0] : null;
+        var root = host && host.shadowRoot;
+        if (!root || !/^d2l-/i.test(host.tagName || '')) return;
+        var timer = 0;
+        var observer = new MutationObserver(function () {
+            if (timer) return;
+            timer = setTimeout(function () { timer = 0; scheduleSmartRoomLinkerScan(root, 0); }, 250);
+        });
+        observer.observe(root, { childList: true, subtree: true, characterData: true });
+        setTimeout(function () { observer.disconnect(); }, SHADOW_FILL_WATCH_MS);
+    }
+    if (typeof document !== 'undefined' && document.addEventListener && window.location.hostname === 'learn.inside.dtu.dk') {
+        document.addEventListener('dtu-after-dark-shadow-attached', watchNewShadowRoot, true);
     }
 
     function scheduleSmartRoomLinkerShadowSweep(delayMs) {
@@ -1279,7 +1334,8 @@
     }
 
     function removeSmartCourseLinks() {
-        document.querySelectorAll('[data-dtu-course-link]').forEach(function (anchor) {
+        smartLinkerNeedsShadowSweep = true;
+        deepQueryAll('[data-dtu-course-link]', document).forEach(function (anchor) {
             try {
                 var text = anchor.getAttribute('data-dtu-course-text') || (anchor.textContent || '');
                 anchor.replaceWith(document.createTextNode(text));
@@ -1288,8 +1344,9 @@
     }
 
     function removeSmartRoomLinks() {
+        smartLinkerNeedsShadowSweep = true;
         removeMazemapTooltip();
-        document.querySelectorAll('[data-dtu-mazemap-link]').forEach(function (anchor) {
+        deepQueryAll('[data-dtu-mazemap-link]', document).forEach(function (anchor) {
             try {
                 var text = anchor.getAttribute('data-dtu-mazemap-text') || (anchor.textContent || '');
                 anchor.replaceWith(document.createTextNode(text));

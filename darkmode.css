@@ -85,8 +85,9 @@ d2l-labs-navigation-band a:hover {
   border-color: #ffffff !important;
 }
 
+/* Announcement titles: plain text colour, not our accent (Daniel, 2026-12-16). */
 .uw-text {
-  color: var(--dtu-ad-accent-soft) !important;
+  color: #e0e0e0 !important;
 }
 
 /* Main body and background */
@@ -232,6 +233,15 @@ div[data-embed-id="2150775"] {
   background-color: #2d2d2d !important;
   color: #e0e0e0 !important;
   border-color: #404040 !important;
+}
+
+/* A widget D2L draws without a card (no d2l-tile: the Accessibility statement at the foot of Learn home) has no
+   background in light mode, so it stays on the page colour here too (Daniel, 2026-12-16: a grey strip). */
+.d2l-widget:not(.d2l-tile),
+.d2l-widget:not(.d2l-tile) .d2l-widget-content,
+.d2l-widget:not(.d2l-tile) .d2l-widget-content-padding {
+  background: transparent !important;
+  background-color: transparent !important;
 }
 
 /* Course card images - reduce brightness */
@@ -670,6 +680,22 @@ svg,
 [style*="background: white"],
 [style*="background: #fff"] {
   background-color: #2d2d2d !important;
+}
+
+/* A table cell set white by its author (Word tables) was white on a white page: it is page colour, not a card.
+   Painted #2d2d2d by the rule above, empty cells showed as a grey block under a course schedule (12106, 2026-12-15). */
+td[style*="background: white"],
+td[style*="background:white"],
+td[style*="background-color: white"],
+td[style*="background-color:white"],
+td[style*="background: #fff"],
+td[style*="background:#fff"],
+td[style*="background-color: #fff"],
+td[style*="background-color:#fff"],
+th[style*="background: white"],
+th[style*="background-color: white"] {
+  background-color: transparent !important;
+  background: transparent !important;
 }
 
 /* Ensure black/dark text on now-dark backgrounds is visible */
@@ -1966,10 +1992,11 @@ d2l-breadcrumb-current-page {
   color: #e0e0e0 !important;
 }
 
-/* Breadcrumb links (not inline links) */
+/* Breadcrumb links (not inline links). A link is text on the surface under it: painted #2d2d2d these showed as
+   grey tiles on the black page, as the Discussions List and Subscriptions tabs did (2026-12-15). */
 a.d2l-link:not(.d2l-link-inline):not([href*="/d2l/common/viewFile.d2lfile"]),
 a.d2l-link-small:not(.d2l-link-inline):not([href*="/d2l/common/viewFile.d2lfile"]) {
-  background-color: #2d2d2d !important;
+  background-color: transparent !important;
 }
 
 d2l-breadcrumb a.d2l-link,
@@ -4151,6 +4178,18 @@ table.gradesList tr.gpa-row td {
   padding: 10px 5px !important;
 }
 
+/* Target GPA row: the Weighted GPA row's type and left edge; its inputs set the height. */
+table.gradesList tr.gpa-target-row input.gpa-sim-input {
+  font-size: 14px !important;
+}
+
+table.gradesList tr.gpa-target-row td {
+  color: #ffffff !important;
+  font-size: 14px !important;
+  padding: 6px 5px !important;
+  vertical-align: middle !important;
+}
+
 /* Grades list table: sits on the dark 1 page surface, as the native table sits on
    white in light mode, instead of forming a dark 2 block inside the content box */
 table.gradesList {
@@ -4263,12 +4302,13 @@ table.gradesList tr.gpa-actual-excluded span[style*="color : green"] {
 }
 
 /* GPA Simulator rows */
+/* On the page surface like DTU's rows: the underlined fields mark a planned grade. */
 table.gradesList tr.gpa-sim-row {
-  background-color: #202124 !important;
+  background-color: transparent !important;
 }
 
 table.gradesList tr.gpa-sim-row td {
-  background-color: #202124 !important;
+  background-color: transparent !important;
   color: #e0e0e0 !important;
   padding: 6px 8px !important;
 }

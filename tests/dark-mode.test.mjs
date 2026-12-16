@@ -200,30 +200,33 @@ test('a light table cell in course text gets dark text on the cell itself, not o
 // Length and SHA-256 of every constant evaluated from darkmode.dark-engine.js
 // before the split. The values are snapshots, so the CSS text cannot change by
 // accident while the constants move between files.
+// Changed on purpose 2026-12-16: .uw-text (announcement titles) uses DARK_TEXT, not the accent (Daniel).
 const MOVED_STYLE_SNAPSHOT = {
     DARK_BG: [7, 'df78330bb3c5a96c6efbecdadc8874beb97a05b1697d1d34171c1be8898f914c'],
     DARK_TEXT: [7, '065230c87e27d62bc4a9705a2bc1dad5319fc9ad1b9a0f4d6efc449549392991'],
     DARK_BORDER: [7, 'a26e56380d6ef77775d9dbc4fdaf48744d01a4e8eafa8a04a3b05099b880a484'],
     // Added 2026-12-06 (print in light); iframeStyles starts with it.
     PRINT_LIGHT_CSS: [495, 'faca0bd82238cb331685c12960fe3cc956af6908d0c64e77327ab2944d4ba8e6'],
-    shadowDOMStyles: [7760, 'b08bf541acf1cdf50d940d2bf622db154029785813313f715c5d00b0cffb77f0'],
-    buttonIconShadowStyles: [11321, '472be8655050741e69977ddda5f3e097f80485bfc0bb67c08b23c393ba0144de'],
-    iframeStyles: [6222, 'a3a28b1e7cc3b30edee91e1f632f6e49983d00de976378ef7a548f0ebc688bdb'],
+    shadowDOMStyles: [7742, '7f3f90fcf84c1b95d9e7bec2886a2319e01d2866f5a20042c5f14a15e49d6f12'],
+    buttonIconShadowStyles: [11303, '0c39d18803e86b367ef55678f7431764b396b55364be6f5f9f37aa5bb53fa82c'],
+    iframeStyles: [6204, '546a293f7d01d63d778c068803491cdb1f680736184a6ada7630e6caa1875bb3'],
     iconShadowStyles: [160, '03bc1764d433e05eeec228bf617d7a4c8e4accc2169ff4975a2cbae511f59222'],
     enrollmentCardShadowStyles: [1016, 'e826a75df7fc0e31f6c9e464561420553d2089f5467e0ae572617b7e087b18ac'],
     myCoursesEnrollmentCardShadowStyles: [2234, 'e14703e340ec16bebaba2c4ec043adac56e1b6c313f77dd4a0ac73b95d7a3aac'],
     cardShadowStyles: [1525, 'f355409c45993faebe1460d673797a6654c28461583e0bdfc8cfa3aa2af283c9'],
     breadcrumbShadowStyles: [489, 'c8c24ebc334187069f89da6b6b59c23cae3862b266b001c506694f6a7ec0ab93'],
     expandCollapseStyles: [320, '53ae0a430935a292ecbc25095b40fa43ddfecc5c279d00ab410c95b90ef8db9c'],
+    // Added 2026-12-16: widgets without a card (Accessibility statement) stay on the page colour.
+    bareWidgetExpandCollapseStyles: [259, 'e9d086e0759e00d16dda787b54f2396318df26723c189ade8f2c7f0334acd59b'],
     lessonsTocExpandCollapseStyles: [177, '5338a8192555f9958c97114a4fd522c5caad589f5eeaabb3f9a4ef7d116f83af'],
     htmlEditorShadowStyles: [1094, '87170865d3adcd971d4b9ee27931701377d9f6bdf3e1cf76124634bb944e7ad1'],
-    menuStyles: [2618, '7e1d1f0ac4d6fc8381dd1e63c5b549dd45c3fa466f6f13cf1417b118b4497271'],
+    menuStyles: [2697, '1ec7999f441834ad04d9d3e51ed35cba0efa632eaf252096fcdb68fc0496b92d'],
     buttonSubtleStyles: [1786, 'f492b81159d72663461c18d81d94139c2ccc58116ef982dfb00f573fb1b326e7'],
-    listItemNavStyles: [5599, '084bf111ed63790b55cfa3b67008ef45325a7b0035ce58594a9c7dc04791803e'],
+    listItemNavStyles: [5678, 'b05422285b9b0656d40d76830950e49913570761b188a55fe336b71f69310e5b'],
     w2dListStyles: [1363, 'b3795293fe945a7be61ea43c613304ffcce2585cbec5ffec8e2e359809bfd146'],
-    htmlBlockStyles: [3595, 'f3e3edf8095580b5da8ae4099d7182bb35814eaad1f1bd514643350b93d7a980'],
-    atomicSearchModalStyles: [8099, '2155f704c7d83d5c298e845ef285a6964ee3fe020f47ca5b3a3ca331e4db22be'],
-    atomicSearchWidgetStyles: [7984, '041e295888d071dbbdd0aaec4df435ecb7e3e8dd0885fe2c78ae298dd1fd6930'],
+    htmlBlockStyles: [3577, 'ff589e8eb6dcb230b7f8ca70b1b038f51f45d04cbc8548aab5b27ae857f8d338'],
+    atomicSearchModalStyles: [8081, 'bf8a31ba1b5f43d789396178f3434be16ffddcf2a5c29d00892363935e70d878'],
+    atomicSearchWidgetStyles: [7966, 'e8bfffbfcceb1193b147664a6166304eb859eb76eef46300afaa2cf1cab0f876'],
     ltiLaunchStyles: [427, '2e77450e7f8377ead45a34cf387ba8171162f44bb68784a03c915fee4e6ea2d6']
 };
 

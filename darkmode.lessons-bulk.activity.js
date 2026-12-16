@@ -59,7 +59,7 @@
         if (!iso) return '';
         var d = new Date(iso);
         if (isNaN(d.getTime())) return '';
-        return d.toLocaleString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+        return d.toLocaleString('en-GB', { timeZone: 'Europe/Copenhagen', weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     }
 
     function byDate(key, newestFirst) {
@@ -290,10 +290,13 @@
         return resp.ok ? resp.text() : null;
     }
 
-    async function getBytes(url) {
+    // name: the file's own name; an HTML answer for a file that is not .html is the sign-in page.
+    async function getBytes(url, name) {
         var d = deps();
         var resp = await timedFetch(url, { credentials: 'include' });
         if (!resp.ok) return null;
+        var type = resp.headers && resp.headers.get ? String(resp.headers.get('content-type') || '') : '';
+        if (name && /^\s*text\/html\b/i.test(type) && !/\.html?$/i.test(name)) return null;
         var declared = Number(resp.headers && resp.headers.get ? resp.headers.get('content-length') : NaN);
         if (d.tooLarge(declared)) {
             try { if (resp.body) resp.body.cancel(); } catch (e0) { }
@@ -324,7 +327,12 @@
         for (var i = 0; i < files.length; i++) {
             throwIfAborted();
             var f = files[i];
-            var bytes = await getBytes(f.url);
+            var bytes = null;
+            try {
+                bytes = await getBytes(f.url, f.name);
+            } catch (eFile) {
+                if (isAbort(eFile)) throw eFile; // one slow file costs only that file
+            }
             if (bytes) {
                 var path = addFile(ctx, dir.concat([f.name]), bytes);
                 items.push('<li><a href="' + esc(relLink(pageDir, path)) + '">' + esc(f.name) + '</a></li>');
@@ -440,7 +448,7 @@
             if (instructions) body += '<h2>Instructions</h2>' + await richHtml(instructions);
             var given = (f.Attachments || []).map(function (a) { return { name: a.FileName || 'attachment', url: base + '/attachments/' + a.FileId }; });
             if (given.length) body += '<h2>Files from the teacher</h2>' + await saveFiles(ctx, given, dir.concat(['From the teacher']), pageDir);
-            var links = (f.LinkAttachments || []).filter(function (l) { return l && l.Href; });
+            var links = (f.LinkAttachments || []).filter(function (l) { return l && l.Href && /^https?:/i.test(absUrl(l.Href)); });
             if (links.length) body += '<ul>' + links.map(function (l) { return '<li><a href="' + esc(absUrl(l.Href)) + '">' + esc(l.LinkName || l.Href) + '</a></li>'; }).join('') + '</ul>';
 
             var mine = await getJson(base + '/submissions/mysubmissions/');
@@ -482,7 +490,10 @@
                 } else if (ctx.me || group) {
                     var history = await getText('/d2l/lms/dropbox/user/folders_history.d2l?db=' + f.Id + (group ? '&grpid=' + group : '') + '&isprv=0&bp=0&ou=' + ctx.ou);
                     var found = historyFileLinks(history).map(function (u) {
-                        return { name: decodeURIComponent((u.split('?')[0].split('/').pop() || 'file')), url: u };
+                        var raw = u.split('?')[0].split('/').pop() || 'file';
+                        var name = raw;
+                        try { name = decodeURIComponent(raw); } catch (eName) { } // a bare "%" in the name
+                        return { name: name, url: u };
                     });
                     if (found.length) submitted = '<div class="item">' + await saveFiles(ctx, found, dir.concat(['Your submission']), pageDir) + '</div>';
                     inline = inline.concat(inlineFeedbackTargets(history));
@@ -596,7 +607,11 @@
         var next = ctx.api + '/quizzes/';
         for (var guard = 0; next && guard < 50; guard++) {
             var r = await getJson(next);
-            if (!r.body) { ctx.out.notes.push('Quizzes could not be read (' + r.status + ').'); return; }
+            if (!r.body) {
+                ctx.out.notes.push('Quizzes could not be read (' + r.status + ').');
+                if (!quizzes.length) return;
+                break; // keep the quizzes from the pages already read
+            }
             quizzes = quizzes.concat(r.body.Objects || []);
             next = r.body.Next || null;
         }
@@ -608,6 +623,7 @@
             ctx.status('Saving quiz ' + (i + 1) + ' / ' + quizzes.length + '...');
             if (q.IsActive === false) continue;
             var list = await getText('/d2l/lms/quizzing/user/quiz_submissions.d2l?qi=' + q.QuizId + '&ou=' + ctx.ou);
+            if (list === null) { ctx.out.failed.push(q.Name || 'Quiz'); continue; } // unreadable is not "Not taken"
             var links = quizAttemptLinks(list);
             if (!links.length) {
                 // Not taken: DTU Learn shows the questions only after Start, which uses an attempt and may

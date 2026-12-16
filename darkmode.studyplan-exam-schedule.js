@@ -942,7 +942,7 @@
                     var r = threeWeek
                         ? core.resolveThreeWeekExam(item.code, fields, table.sections, period, period.season === 'J' ? 1 : null)
                         : core.resolveCourseExam(item.code, fields, core.findExamSection(table.sections, period), period);
-                    var row = { code: item.code, status: r.status, format: r.format, date: r.date, endDate: null, range: r.range, pageDays: !!r.pageDays, evidence: r.evidence, reason: r.reason };
+                    var row = { code: item.code, status: r.status, format: r.format, date: r.date, endDate: null, range: r.range, pageDays: !!r.pageDays, evidence: r.evidence, reason: r.reason, grading: r.grading || null };
                     return { key: period.key, label: labels[period.key] || core.periodLabel(period), row: row };
                 });
             })).then(function (exams) {

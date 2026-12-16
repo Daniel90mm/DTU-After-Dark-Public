@@ -407,7 +407,38 @@
         Array.prototype.forEach.call(document.querySelectorAll('[data-dtu-new-label="' + key + '"]'), function (n) { n.remove(); });
     }
 
+    // Colour helpers, one copy for every module (the dark engine and the smart-room linker read them).
+    function parseRgb(value) {
+        var m = String(value || '').match(/^rgba?\(\s*(\d+)\D+(\d+)\D+(\d+)(?:\D+([\d.]+))?/i);
+        if (!m) return null;
+        return { r: +m[1], g: +m[2], b: +m[3], a: m[4] == null ? 1 : +m[4] };
+    }
+
+    function relativeLuminance(c) {
+        var f = function (v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
+    }
+
+    function contrastRatio(a, b) {
+        var la = relativeLuminance(a), lb = relativeLuminance(b);
+        return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+    }
+
+    // The first solid background at or above el (across shadow roots), or null when none is painted.
+    function solidBackgroundBehind(el) {
+        for (var n = el; n; n = n.parentElement || (n.getRootNode && n.getRootNode().host) || null) {
+            if (n.nodeType !== 1) continue;
+            var c = parseRgb(getComputedStyle(n).backgroundColor);
+            if (c && c.a >= 0.5) return c;
+        }
+        return null;
+    }
+
     globalThis.DTUAfterDarkDom = {
+        parseRgb: parseRgb,
+        relativeLuminance: relativeLuminance,
+        contrastRatio: contrastRatio,
+        solidBackgroundBehind: solidBackgroundBehind,
         newLabel: newLabel,
         newLabelSeen: newLabelSeen,
         markNewLabelSeen: markNewLabelSeen,

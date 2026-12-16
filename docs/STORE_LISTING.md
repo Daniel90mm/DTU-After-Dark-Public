@@ -52,6 +52,15 @@ DTU After Dark is unofficial and is not affiliated with or endorsed by DTU or an
 5. Library panel: live occupancy, today against a usual day, and events.
 6. Settings: Light, Dark or Auto, accent colours, and one switch per feature.
 
+## Version 9.3.6 release notes
+
+- GPA tools: pressing Enter in one of our fields no longer submits the page (it could publish your grades). The grade picker shows the letters, 12 (A) to -3 (F), and a new planned grade goes on top. Our rows line up with DTU's grade table.
+- Links keep DTU's own colours instead of the accent colour. Course numbers on the DTU Learn homepage are links in light mode too, and links stay readable on coloured headers.
+- Light mode: the CampusNet Toolbox menu is readable again. Dark mode: no grey strip under the Learn homepage, announcement titles in plain text.
+- Download course: Download new also finds a replaced file that has no date. Five fixes to the ZIP file, and one failing item no longer stops the rest.
+- Exam schedule and deadlines: summer course exams read from the course page, stable calendar event IDs, Copenhagen dates.
+- No new permissions.
+
 ## Version 9.3.5 release notes
 
 - DTU Learn: no more grey blocks on the dark page. Layout boxes on older pages (surveys, quiz results, self assessments and others) now take the colour of what is under them.

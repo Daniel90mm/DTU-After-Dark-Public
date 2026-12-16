@@ -198,23 +198,32 @@ function fakeDocument() {
         createElementNS: (ns, tag) => new FakeEl(tag),
         createTextNode: (text) => ({ nodeType: 3, nodeValue: String(text), textContent: String(text) }),
         createDocumentFragment: () => { const f = new FakeEl('#fragment'); f.nodeType = 11; return f; },
+        createTreeWalker: () => ({ nextNode: () => null }),
         querySelectorAll: () => [],
         addEventListener: () => {}
     };
 }
 
-async function loadWrapper({ roomOn = true, courseOn = true } = {}) {
+async function loadWrapper({ roomOn = true, courseOn = true, dark = true } = {}) {
     const doc = fakeDocument();
     const loaded = loadModuleInternals('darkmode.smart-room-linker.js', [
         'wrapSmartLinksInTextNode', 'loadSmartCourseCatalogue', 'createSmartCourseLink', 'removeSmartCourseLinks'
     ], {
         document: doc,
         location: makeLocation('https://learn.inside.dtu.dk/d2l/home'),
+        NodeFilter: { SHOW_ELEMENT: 1 },
+        // Computed colours: an inline hex colour as rgb(), a background from el.bg.
+        getComputedStyle: (el) => {
+            const hex = /^#([0-9a-f]{6})$/i.exec(el.style.color || '');
+            const n = hex ? parseInt(hex[1], 16) : null;
+            return { color: n == null ? 'rgb(0, 0, 0)' : 'rgb(' + (n >> 16) + ', ' + ((n >> 8) & 255) + ', ' + (n & 255) + ')',
+                backgroundColor: el.bg || 'rgba(0, 0, 0, 0)' };
+        },
         fetch: () => Promise.resolve({ ok: true, json: () => Promise.resolve(CATALOGUE_JSON) }),
         DTUAfterDarkSmartRoomLinkerDeps: {
             isFeatureFlagEnabled: (key) => (key === COURSE_KEY ? courseOn : roomOn),
             isTopWindow: () => true,
-            isDarkModeEnabled: () => true,
+            isDarkModeEnabled: () => dark,
             isDTULearnLegacyHeavyCourseToolPage: () => false,
             featureSmartRoomLinkerKey: ROOM_KEY,
             featureSmartCourseLinkerKey: COURSE_KEY,
@@ -233,6 +242,29 @@ function wrapText(doc, apiLoaded, text) {
     const count = apiLoaded.wrapSmartLinksInTextNode(node);
     return { count, frag: replacedWith, parent };
 }
+
+// The link lands in the page for real, so its background can be read.
+function wrapTextOn(apiLoaded, text, bg) {
+    const parent = new FakeEl('h2');
+    parent.bg = bg;
+    parent.replaceChild = (frag) => { frag.childNodes.slice().forEach((c) => parent.appendChild(c)); };
+    apiLoaded.wrapSmartLinksInTextNode({ nodeType: 3, nodeValue: text, parentElement: parent });
+    return parent.childNodes.find((c) => c.tagName === 'A' && c.getAttribute('data-dtu-course-code') === '02451');
+}
+
+test('a course link on a dark band takes the band text colour; on white it stays blue (2026-12-16)', async () => {
+    const { api: loaded } = await loadWrapper({ dark: false });
+    // CampusNet's red box header: our light-mode blue read at contrast 1.95 there.
+    const onRed = wrapTextOn(loaded, 'WELCOME TO 02451 SOMETHING', 'rgb(125, 0, 0)');
+    assert.ok(onRed, 'linked');
+    assert.equal(onRed.style.color, 'inherit');
+    assert.equal(onRed.style['border-bottom-color'], 'currentColor');
+    const onWhite = wrapTextOn(loaded, 'Prereq 02451', 'rgb(255, 255, 255)');
+    assert.notEqual(onWhite.style.color, 'inherit');
+    // Dark mode's light blue reads on the red band (about 4.8): left alone.
+    const { api: darkLoaded } = await loadWrapper({ dark: true });
+    assert.notEqual(wrapTextOn(darkLoaded, 'WELCOME TO 02451 SOMETHING', 'rgb(125, 0, 0)').style.color, 'inherit');
+});
 
 test('a text node gains a course link with its title and keeps the room link', async () => {
     const { api: loaded, doc } = await loadWrapper();

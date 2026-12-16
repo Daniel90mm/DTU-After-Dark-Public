@@ -384,10 +384,10 @@
         // A page from an older catalogue year may be a course DTU no longer offers, and
         // kurser.dtu.dk lists evaluations only for courses in the current catalogue.
         var olderYear = /\/course\/\d{4}-\d{4}\//i.test(window.location.pathname || '');
-        empty.appendChild(layout.makeEl('span', 'dtu-cw-empty-lead', olderYear ? 'No evaluation listed' : 'No evaluation yet'));
+        empty.appendChild(layout.makeEl('span', 'dtu-cw-empty-lead', 'No evaluation listed'));
         var status = layout.makeEl('span', 'dtu-cw-status', olderYear
             ? 'kurser.dtu.dk lists evaluations only for courses in the current catalogue.'
-            : 'New courses get one after they have been taught once.');
+            : 'kurser.dtu.dk lists no student evaluation for this course.');
         status.setAttribute('data-dtu-course-eval-status', '1');
         empty.appendChild(status);
         container.appendChild(empty);

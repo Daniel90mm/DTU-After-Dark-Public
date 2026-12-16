@@ -79,6 +79,7 @@ const FEATURES = [
     ['darkmode.learn-nav.js', 'darkmode.settings.js', "'dtuDarkModeOnboardingHintSeenV2'"],
     ['darkmode.studyplan-exam-schedule.js', 'darkmode.studyplan-exam-schedule.js', 'EXAM_SCHEDULE_NEW_KEY'],
     ['darkmode.campusnet-gpa.js', 'darkmode.campusnet-gpa.js', 'PLANNED_GRADE_NEW_KEY'],
+    ['darkmode.campusnet-gpa.js', 'darkmode.campusnet-gpa.js', 'TARGET_GPA_NEW_KEY'],
     ['darkmode.participant-intel-ui.js', 'darkmode.participant-intel-ui.js', 'PROGRAM_FILTER_NEW_KEY'],
     ['darkmode.kurser-course-map.js', 'darkmode.kurser-course-map.js', 'COURSE_MAP_NEW_KEY']
 ];

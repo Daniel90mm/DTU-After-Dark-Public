@@ -93,6 +93,7 @@
         'cardShadowStyles',
         'breadcrumbShadowStyles',
         'expandCollapseStyles',
+        'bareWidgetExpandCollapseStyles',
         'lessonsTocExpandCollapseStyles',
         'htmlEditorShadowStyles',
         'menuStyles',
@@ -122,6 +123,7 @@
         cardShadowStyles,
         breadcrumbShadowStyles,
         expandCollapseStyles,
+        bareWidgetExpandCollapseStyles,
         lessonsTocExpandCollapseStyles,
         htmlEditorShadowStyles,
         menuStyles,
@@ -180,16 +182,9 @@
     // data-dtu-authored-dark-text and an inline colour: neutral dark text #e0e0e0, coloured text keeps its hue,
     // lightened. Inline, because legacy pages (announcements) get no style in the html block's shadow root;
     // light printing takes inline !important colours off like every other.
-    function parseRgb(value) {
-        var m = String(value || '').match(/^rgba?\(\s*(\d+)\D+(\d+)\D+(\d+)(?:\D+([\d.]+))?/i);
-        if (!m) return null;
-        return { r: +m[1], g: +m[2], b: +m[3], a: m[4] == null ? 1 : +m[4] };
-    }
+    function parseRgb(value) { return globalThis.DTUAfterDarkDom.parseRgb(value); }
 
-    function relativeLuminance(c) {
-        var f = function (v) { v /= 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-        return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
-    }
+    function relativeLuminance(c) { return globalThis.DTUAfterDarkDom.relativeLuminance(c); }
 
     var PAGE_LUMINANCE = relativeLuminance({ r: 26, g: 26, b: 26 });
 
@@ -333,6 +328,9 @@
             } else if (tagName === 'd2l-lti-launch') {
                 styleId = 'dark-mode-shadow-styles-lti-launch';
                 styleText = ltiLaunchStyles;
+            } else if (tagName === 'd2l-expand-collapse-content' && element.closest && element.closest('.d2l-widget:not(.d2l-tile)')) {
+                styleId = 'dark-mode-shadow-styles-expand-collapse-bare';
+                styleText = bareWidgetExpandCollapseStyles;
             } else if (tagName === 'd2l-expand-collapse-content') {
                 styleId = 'dark-mode-shadow-styles-expand-collapse';
                 styleText = expandCollapseStyles;
@@ -1343,10 +1341,8 @@
                 el.style.setProperty('background-color', 'transparent', 'important');
                 el.style.setProperty('color', badgeText, 'important');
             });
-            root.querySelectorAll('.uw-text').forEach(function (el) {
-                if (!el || !el.style) return;
-                el.style.setProperty('color', 'var(--dtu-ad-accent-text, var(--dtu-ad-accent))', 'important');
-            });
+            // .uw-text (announcement titles) is no longer painted in the accent (Daniel, 2026-12-16): the dark shadow
+            // style gives it plain text colour, light mode keeps DTU's.
         } catch (e21) { }
     }
 

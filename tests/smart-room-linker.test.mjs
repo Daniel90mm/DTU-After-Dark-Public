@@ -169,3 +169,166 @@ test('links an auditorium written without its building (numbers are unique on ca
     assert.deepEqual(rooms('room 83'), []);
     assert.deepEqual(rooms('Building 341 room 21'), ['341/21']);
 });
+
+function makeDeepDom() {
+    function matches(el, selector) {
+        if (selector === '*') return true;
+        const attr = /^\[([^\]]+)\]$/.exec(selector);
+        return !!(attr && el.hasAttribute(attr[1]));
+    }
+    function queryAll(root, selector) {
+        const out = [];
+        (function walk(node) {
+            (node.children || []).forEach((child) => {
+                if (child.nodeType !== 1) return;
+                if (matches(child, selector)) out.push(child);
+                walk(child);
+            });
+        })(root);
+        return out;
+    }
+    function makeElement(tagName) {
+        return {
+            nodeType: 1,
+            tagName: String(tagName).toUpperCase(),
+            children: [],
+            parentNode: null,
+            shadowRoot: null,
+            attributes: {},
+            removed: false,
+            setAttribute(name, value) { this.attributes[name] = String(value); },
+            getAttribute(name) { return name in this.attributes ? this.attributes[name] : null; },
+            hasAttribute(name) { return Object.prototype.hasOwnProperty.call(this.attributes, name); },
+            appendChild(child) { child.parentNode = this; this.children.push(child); return child; },
+            replaceWith(node) {
+                const parent = this.parentNode;
+                if (!parent) return;
+                const index = parent.children.indexOf(this);
+                if (index >= 0) parent.children[index] = node;
+                node.parentNode = parent;
+                this.parentNode = null;
+                this.removed = true;
+            }
+        };
+    }
+    function makeShadowRoot(host) {
+        return Object.assign(makeElement('#shadow-root'), {
+            nodeType: 11,
+            host,
+            querySelectorAll(selector) { return queryAll(this, selector); }
+        });
+    }
+    const document = {
+        nodeType: 9,
+        children: [],
+        createTextNode(text) { return { nodeType: 3, textContent: String(text), parentNode: null }; },
+        createElement(tagName) { return makeElement(tagName); },
+        getElementById() { return null; },
+        querySelectorAll(selector) { return queryAll(this, selector); },
+        createTreeWalker(root) {
+            const nodes = [];
+            (function walk(node) {
+                (node.children || []).forEach((child) => {
+                    if (child.nodeType !== 1) return;
+                    nodes.push(child);
+                    walk(child);
+                });
+            })(root);
+            let index = 0;
+            return { nextNode() { return nodes[index++] || null; } };
+        },
+        addEventListener() { }
+    };
+    document.body = makeElement('body');
+    document.documentElement = makeElement('html');
+    document.children.push(document.body);
+    return { document, makeElement, makeShadowRoot };
+}
+
+function loadShadowLinkerApi({ flags = { room: true, course: true } } = {}) {
+    const dom = makeDeepDom();
+    const win = {
+        location: { hostname: 'learn.inside.dtu.dk', pathname: '/d2l/home' },
+        addEventListener() { }
+    };
+    win.top = win;
+    let timers = 0;
+    const delays = [];
+    const deps = {
+        isFeatureFlagEnabled: (key) => !!flags[key],
+        isTopWindow: () => true,
+        isDTULearnLegacyHeavyCourseToolPage: () => false,
+        getExtensionUrl: (path) => 'chrome-extension://test/' + path
+    };
+    const loaded = loadModuleInternals('darkmode.smart-room-linker.js', [
+        'seedSmartRoomLinkerShadowRoot',
+        'scheduleSmartRoomLinkerScan',
+        'removeSmartRoomLinks',
+        'removeSmartCourseLinks'
+    ], {
+        document: dom.document,
+        window: win,
+        NodeFilter: { SHOW_ELEMENT: 1 },
+        setTimeout: (fn, ms) => { timers++; delays.push(ms); return 0; },
+        clearTimeout() { },
+        fetch: () => new Promise(() => { }),
+        DTUAfterDarkSmartRoomLinkerDeps: deps,
+        DTUAfterDarkFeatureFlags: {
+            FEATURE_SMART_ROOM_LINKER_KEY: 'room',
+            FEATURE_COURSE_LINKS_KEY: 'course'
+        }
+    });
+    return { ...dom, api: loaded.api, flags, timerCount: () => timers, delays };
+}
+
+test('room and course links are removed inside shadow roots, not only the light DOM', () => {
+    const env = loadShadowLinkerApi();
+    const host = env.makeElement('d2l-html-block');
+    const shadow = env.makeShadowRoot(host);
+    host.shadowRoot = shadow;
+    env.document.body.appendChild(host);
+
+    const room = env.makeElement('a');
+    room.setAttribute('data-dtu-mazemap-link', '1');
+    room.setAttribute('data-dtu-mazemap-text', '306-127');
+    const course = env.makeElement('a');
+    course.setAttribute('data-dtu-course-link', '1');
+    course.setAttribute('data-dtu-course-text', '02451');
+    shadow.appendChild(room);
+    shadow.appendChild(course);
+
+    env.api.removeSmartRoomLinks();
+    assert.equal(room.removed, true, 'room link inside the shadow root is removed');
+    assert.equal(shadow.children[0].textContent, '306-127');
+    assert.equal(course.removed, false, 'course link is left to the course-link removal');
+
+    env.api.removeSmartCourseLinks();
+    assert.equal(course.removed, true, 'course link inside the shadow root is removed');
+    assert.equal(shadow.children[1].textContent, '02451');
+});
+
+test('a shadow root is scanned again when room or course links are switched on', () => {
+    const env = loadShadowLinkerApi({ flags: { room: true, course: false } });
+    const host = env.makeElement('d2l-html-block');
+    const shadow = env.makeShadowRoot(host);
+    host.shadowRoot = shadow;
+    env.document.body.appendChild(host);
+
+    env.api.seedSmartRoomLinkerShadowRoot(shadow);
+    assert.equal(env.timerCount(), 1, 'first seed schedules a scan');
+    env.api.seedSmartRoomLinkerShadowRoot(shadow);
+    assert.equal(env.timerCount(), 1, 'same feature combination is not scanned twice');
+
+    env.flags.course = true;
+    env.api.seedSmartRoomLinkerShadowRoot(shadow);
+    assert.equal(env.timerCount(), 2, 'switching course links on re-scans the shadow root');
+});
+
+test('switching links back on in Settings sweeps the shadow roots again', () => {
+    const env = loadShadowLinkerApi({ flags: { room: true, course: true } });
+    env.api.scheduleSmartRoomLinkerScan(null, 140);
+    assert.deepEqual(env.delays, [140], 'a plain full scan does not sweep shadow roots');
+    env.api.removeSmartCourseLinks();
+    env.api.scheduleSmartRoomLinkerScan(null, 140);
+    assert.ok(env.delays.includes(200), 'the full scan after a removal also schedules the shadow sweep (140 + 60 ms)');
+});
