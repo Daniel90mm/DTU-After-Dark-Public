@@ -38,6 +38,8 @@
 !/darkmode.library-data.js
 !/darkmode.library-trend.js
 !/darkmode.campusnet-gpa.js
+!/darkmode.campusnet-gpa.course-suggest.js
+!/darkmode.settings.whats-new.js
 !/darkmode.content-shortcut.js
 !/darkmode.deadlines.data.js
 !/darkmode.ics.js
@@ -156,6 +158,8 @@
 !/tests/grade-settings.test.mjs
 !/tests/course-eval-settings.test.mjs
 !/tests/campusnet-gpa.test.mjs
+!/tests/course-suggest.test.mjs
+!/tests/whats-new.test.mjs
 !/tests/new-labels.test.mjs
 !/tests/bus-config.test.mjs
 !/tests/library-modal.test.mjs

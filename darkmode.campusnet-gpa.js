@@ -1034,6 +1034,21 @@
         tdECTS.appendChild(makeGpaHiddenDecimal());
         tdECTS.style.setProperty('white-space', 'nowrap', 'important'); // the hidden ".0" must not wrap under the field
 
+        // Course suggestions (darkmode.campusnet-gpa.course-suggest.js): a pick fills number, name and ECTS.
+        var suggest = globalThis.DTUAfterDarkCourseSuggest;
+        if (suggest) {
+            var fillFromCourse = function (course) {
+                codeInput.value = course.code;
+                nameInput.value = course.name;
+                if (course.ects != null) ectsInput.value = course.ects;
+                saveSimEntries();
+                updateProjectedGPA();
+                if (gradeSelect.focus) gradeSelect.focus();
+            };
+            suggest.attach(codeInput, { field: 'code', isDark: isDarkMode, onPick: fillFromCourse });
+            suggest.attach(nameInput, { field: 'name', isDark: isDarkMode, onPick: fillFromCourse });
+        }
+
         var tdAction = createCampusnetGpaCell('text-align: right; width: 56px;', '');
         tdAction.style.setProperty('padding-left', '8px', 'important');
         tdAction.style.setProperty('padding-right', '14px', 'important');

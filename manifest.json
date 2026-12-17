@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "DTU After Dark",
-  "version": "9.3.6",
+  "version": "9.3.7",
   "description": "Dark mode, live bus departures, and GPA tools for DTU Learn, CampusNet, and other DTU sites.",
   "browser_specific_settings": {
     "gecko": {
@@ -77,7 +77,7 @@
     },
     {
       "matches": ["*://learn.inside.dtu.dk/*"],
-      "js": ["darkmode.textbooks.core.js", "darkmode.textbooks.kurser.js", "darkmode.textbooks.js", "darkmode.learn-nav.js", "darkmode.learn-shell.js", "darkmode.learn-tab-title.js", "darkmode.learn-drafts.js", "darkmode.learn-place.js", "darkmode.settings.bridge.js", "darkmode.settings.pause.js", "darkmode.settings.footer.js", "darkmode.settings.js", "darkmode.bus.presets.js", "darkmode.bus.setup.addline.js", "darkmode.bus.setup.js", "darkmode.bus.api.js", "darkmode.skeleton.js", "darkmode.bus.js", "darkmode.library-data.js", "darkmode.library-trend.js", "darkmode.content-shortcut.js", "darkmode.participant-intel-host.js", "darkmode.participant-intel-core.js", "darkmode.library.js", "darkmode.ics.js", "darkmode.deadlines.data.js", "darkmode.deadlines.timeline.js", "darkmode.deadlines.js", "darkmode.due-date-labels.js"],
+      "js": ["darkmode.textbooks.core.js", "darkmode.textbooks.kurser.js", "darkmode.textbooks.js", "darkmode.learn-nav.js", "darkmode.learn-shell.js", "darkmode.learn-tab-title.js", "darkmode.learn-drafts.js", "darkmode.learn-place.js", "darkmode.settings.bridge.js", "darkmode.settings.pause.js", "darkmode.settings.footer.js", "darkmode.settings.whats-new.js", "darkmode.settings.js", "darkmode.bus.presets.js", "darkmode.bus.setup.addline.js", "darkmode.bus.setup.js", "darkmode.bus.api.js", "darkmode.skeleton.js", "darkmode.bus.js", "darkmode.library-data.js", "darkmode.library-trend.js", "darkmode.content-shortcut.js", "darkmode.participant-intel-host.js", "darkmode.participant-intel-core.js", "darkmode.library.js", "darkmode.ics.js", "darkmode.deadlines.data.js", "darkmode.deadlines.timeline.js", "darkmode.deadlines.js", "darkmode.due-date-labels.js"],
       "run_at": "document_start",
       "all_frames": false
     },
@@ -157,7 +157,7 @@
     },
     {
       "matches": ["*://campusnet.dtu.dk/*"],
-      "js": ["darkmode.host-shells.js", "darkmode.participant-intel-host.js", "darkmode.participant-intel-core.js", "darkmode.campusnet-gpa.js", "darkmode.skeleton.js", "darkmode.participant-intel-ui.js", "darkmode.participant-intel-backfill.js"],
+      "js": ["darkmode.host-shells.js", "darkmode.participant-intel-host.js", "darkmode.participant-intel-core.js", "darkmode.campusnet-gpa.course-suggest.js", "darkmode.campusnet-gpa.js", "darkmode.skeleton.js", "darkmode.participant-intel-ui.js", "darkmode.participant-intel-backfill.js"],
       "run_at": "document_start",
       "all_frames": false
     },

@@ -27,7 +27,7 @@ const older = crawl.older || {};
 // A partial crawl entry would write a course with no name or silently no
 // prerequisites; a lowercase code could never be looked up. Refuse both.
 for (const [code, c] of [...Object.entries(crawl.courses), ...Object.entries(older)]) {
-    if (!/^[0-9]{2}[0-9A-Z]{3}$/.test(code)) throw new Error(`crawl has a malformed course code: ${code}`);
+    if (!/^[0-9A-Z]{2}[0-9A-Z]{3}$/.test(code)) throw new Error(`crawl has a malformed course code: ${code}`);
     if (!c || typeof c.name !== 'string' || !c.name.trim() || !('academic' in c) || !('mandatory' in c)) {
         throw new Error(`crawl entry ${code} lacks name, academic or mandatory; rerun the crawl`);
     }
@@ -39,7 +39,8 @@ const courses = {};
 const stats = { courses: 0, withGroups: 0 };
 for (const code of [...known].sort()) {
     const c = crawl.courses[code];
-    const entry = { n: c.name, ...entryFromFields(c.academic, c.mandatory, isKnown) };
+    // e: ECTS, for the GPA planned-grade suggestions; absent when the page gave none.
+    const entry = { n: c.name, ...(c.ects ? { e: c.ects } : {}), ...entryFromFields(c.academic, c.mandatory, isKnown) };
     // Keep prerequisite numbers that are not in this year's catalogue: they
     // still tell the student which course to look for.
     stats.courses++;

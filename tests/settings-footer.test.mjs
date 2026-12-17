@@ -40,6 +40,7 @@ function fixture() {
         'darkmode.settings.bridge.js',
         'darkmode.settings.pause.js',
         'darkmode.settings.footer.js',
+        'darkmode.settings.whats-new.js',
         'darkmode.settings.js'
     ], ['showPausedUrlRulesModal', 'removePausedUrlRulesModal', 'getAfterDarkDebugIdeasMailtoHref', 'createAfterDarkDisclaimerFooter'], {
         document, window: mockWindow, requestAnimationFrame: fn => fn(), setTimeout: fn => fn(),

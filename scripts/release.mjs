@@ -4,6 +4,7 @@
 //   node scripts/release.mjs <version> [--go]
 //
 // Before running: write "## Version <version> release notes" in docs/STORE_LISTING.md (store text, plain words)
+// and the student notes for <version> in darkmode.settings.whats-new.js (shown under the version in Settings)
 // and a changes.md row per change. The tree must be clean on main.
 // Without --go: bumps manifest.json, manifest_chrome.json and tests/release-version.test.mjs, builds both zips into
 // dist/release-<version>/, runs the unit suite, the public-boundary audit, check-load and the kurser archive replay
@@ -41,6 +42,10 @@ const listing = read('docs/STORE_LISTING.md');
 const notesMatch = listing.match(new RegExp('## Version ' + version.replace(/\./g, '\\.') + ' release notes\\n([\\s\\S]*?)(?=\\n## |$)'));
 if (!notesMatch || !notesMatch[1].trim()) fail('docs/STORE_LISTING.md has no "## Version ' + version + ' release notes" section');
 const notes = notesMatch[1].trim();
+// The student sees these in Settings (hover the version); a release without them shows old notes.
+if (!new RegExp("'" + version.replace(/\./g, '\\.') + "': \\[").test(read('darkmode.settings.whats-new.js'))) {
+    fail('darkmode.settings.whats-new.js has no notes for ' + version + ': add up to 4 short lines a student understands');
+}
 
 const current = JSON.parse(read('manifest.json')).version;
 // Already bumped: the release commit is at HEAD, or under a fix made while finishing a failed --go run.

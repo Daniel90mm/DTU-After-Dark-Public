@@ -11,6 +11,7 @@
     if (!_settingsFooter || typeof _settingsFooter.createAfterDarkDisclaimerFooter !== 'function') {
         throw new Error('darkmode.settings.js loaded before darkmode.settings.footer.js');
     }
+    if (!globalThis.DTUAfterDarkWhatsNew) throw new Error('darkmode.settings.js loaded before darkmode.settings.whats-new.js');
 
     var isTopWindow = _settingsBridge.isTopWindow;
     var isDarkModeEnabled = _settingsBridge.isDarkModeEnabled;
@@ -386,8 +387,6 @@
             + '.dtu-am-content,.dtu-am-sidebar{-ms-overflow-style:none;scrollbar-width:none}'
             + '.dtu-am-sidebar-hd{padding:0 14px 10px;border-bottom:1px solid var(--dtu-am-border) !important;margin-bottom:6px}'
             + '.dtu-am-brand{font-size:14px;font-weight:700;color:var(--dtu-am-text) !important}'
-            + '.dtu-am-sub{font-size:11px;font-weight:600;letter-spacing:0;'
-            + 'color:var(--dtu-am-muted) !important;margin-top:2px}'
             + '.dtu-am-panel{display:none !important}'
             + '.dtu-am-panel.dtu-active{display:block !important}'
             + '.dtu-am-panel-title{font-size:18px;font-weight:600;color:var(--dtu-am-text) !important;margin:0 0 2px}'
@@ -494,6 +493,7 @@
             if (!e) return;
             if (e.key === 'Escape') {
                 e.preventDefault();
+                if (globalThis.DTUAfterDarkWhatsNew.closeOpen()) return; // first Escape closes the notes only
                 closeFromUser();
                 return;
             }
@@ -527,12 +527,10 @@
         sidebarBrand.setAttribute('role', 'heading');
         sidebarBrand.setAttribute('aria-level', '2');
         sidebarBrand.textContent = 'DTU After Dark';
-        var sidebarSub = document.createElement('div');
-        markExt(sidebarSub);
-        sidebarSub.className = 'dtu-am-sub';
-        sidebarSub.textContent = 'Settings';
         sidebarHeader.appendChild(sidebarBrand);
-        sidebarHeader.appendChild(sidebarSub);
+        // The version and what is new in it, in place of a "Settings" line (Daniel, 2026-12-17).
+        var versionChip = globalThis.DTUAfterDarkWhatsNew.buildVersionChip(markExt);
+        if (versionChip) sidebarHeader.appendChild(versionChip);
         sidebar.appendChild(sidebarHeader);
 
         var contentArea = document.createElement('div');

@@ -169,6 +169,7 @@ function fixture(opts = {}) {
         'darkmode.settings.bridge.js',
         'darkmode.settings.pause.js',
         'darkmode.settings.footer.js',
+        'darkmode.settings.whats-new.js',
         'darkmode.settings.js'
     ], ['showSettingsModal', 'hideSettingsModal', 'settingsRowMatchesFilter', 'settingsFilterWords'], {
         document,

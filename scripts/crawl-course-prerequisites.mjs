@@ -81,6 +81,11 @@ export function readInfoRows(html) {
     return rows;
 }
 
+export function parseEcts(text) {
+    const n = Number(String(text || '').replace(',', '.').trim());
+    return text && Number.isFinite(n) && n > 0 ? n : null;
+}
+
 export function readCourse(code, html) {
     const h2 = html.match(/<h2[^>]*>([\s\S]*?)<\/h2>/);
     if (!h2) return null;
@@ -92,6 +97,8 @@ export function readCourse(code, html) {
     return {
         name: heading.slice(code.length).trim(),
         nameDa: pick(/^danish title/)?.text || '',
+        // "7,5" on the page; null when the row is missing or not a number.
+        ects: parseEcts(pick(/^point\( ?ects ?\)$/)?.text),
         // "Academic prerequisites" since 2025; "Recommended (Academic)
         // prerequisites" in earlier catalogue years.
         academic: pick(/^(?:(?:academic|recommended(?: academic)?) prerequisites|(?:anbefalede )?faglige forudsætninger)/),
@@ -147,7 +154,8 @@ async function fetchCourse(code, volume) {
 
 async function crawlSitemap(out, LIMIT, only) {
     const sitemap = await get(`${BASE}/sitemap.xml`);
-    const codes = [...new Set([...sitemap.text.matchAll(/\/course\/([0-9]{2}[0-9A-Z]{3})</gi)].map((m) => m[1].toUpperCase()))];
+    // Not only digits first: KU, LY and MA courses (KU002) are on kurser.dtu.dk too (Daniel, 2026-12-17).
+    const codes = [...new Set([...sitemap.text.matchAll(/\/course\/([0-9A-Z]{2}[0-9A-Z]{3})</gi)].map((m) => m[1].toUpperCase()))];
     if (codes.length < 500) throw new Error(`sitemap lists only ${codes.length} courses; refusing to continue`);
     const todo = (only || codes).filter((c) => !out.courses[c] && !out.missing.includes(c)).slice(0, LIMIT);
     console.log(`${codes.length} courses in sitemap, ${todo.length} to fetch, ${DELAY_MS} ms apart`);

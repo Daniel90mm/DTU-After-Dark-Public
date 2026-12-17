@@ -52,6 +52,12 @@ DTU After Dark is unofficial and is not affiliated with or endorsed by DTU or an
 5. Library panel: live occupancy, today against a usual day, and events.
 6. Settings: Light, Dark or Auto, accent colours, and one switch per feature.
 
+## Version 9.3.7 release notes
+
+- GPA tools: in a planned grade, type the start of a course number or words from its name and pick the course from a list (arrow keys and Enter, or the mouse). The number, name and ECTS fill in from the course catalogue the extension already includes. Course numbers that start with letters (KU, MA, LY) are included.
+- Settings shows the version beside the name. Hover or press it to see what is new in that version.
+- No new permissions.
+
 ## Version 9.3.6 release notes
 
 - GPA tools: pressing Enter in one of our fields no longer submits the page (it could publish your grades). The grade picker shows the letters, 12 (A) to -3 (F), and a new planned grade goes on top. Our rows line up with DTU's grade table.
