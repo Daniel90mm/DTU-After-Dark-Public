@@ -70,6 +70,7 @@
 !/exchange-permission.js
 !/course-map-data.json
 !/exam-stats-data.json
+!/grade-data.json
 !/literature-data.json
 !/darkmode.studyplan-exam-schedule-core.js
 !/darkmode.studyplan-exam-schedule.styles.js
@@ -131,6 +132,7 @@
 !/scripts/release.mjs
 !/scripts/crawl-course-prerequisites.mjs
 !/scripts/build-course-map-data.mjs
+!/scripts/build-grade-data.mjs
 !/scripts/build-literature-data.mjs
 !/scripts/crawl-exam-stats.mjs
 
@@ -200,6 +202,7 @@
 !/tests/exam-schedule.test.mjs
 !/tests/shadow-hook.test.mjs
 !/tests/placement.test.mjs
+!/tests/grade-bundle.test.mjs
 !/tests/fixtures/
 /tests/fixtures/*
 !/tests/fixtures/exam-dates-2026-11-07.html

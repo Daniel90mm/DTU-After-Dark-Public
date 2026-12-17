@@ -52,6 +52,15 @@ DTU After Dark is unofficial and is not affiliated with or endorsed by DTU or an
 5. Library panel: live occupancy, today against a usual day, and events.
 6. Settings: Light, Dark or Auto, accent colours, and one switch per feature.
 
+## Version 9.3.8 release notes
+
+- Course numbers that start with letters (KU002, MA100, LY300) are links to their course page, like other course numbers.
+- Course pages: no book bar for things the library does not have, such as a course's own lab manual, a set of notes or a compendium.
+- Grades on course pages: the grade distributions of past exams now ship with the extension (DTU's public grade statistics, saved 17 December 2026), so a course page asks karakterer.dtu.dk only for exams held after that, at most once a day.
+- Student evaluation on course pages reads the course's Information tab at most once a day.
+- When karakterer.dtu.dk or kurser.dtu.dk shows its "Verify you are human" check, the Grades and Student evaluation boxes say so and link to DTU's page, instead of saying there is no data.
+- No new permissions.
+
 ## Version 9.3.7 release notes
 
 - GPA tools: in a planned grade, type the start of a course number or words from its name and pick the course from a list (arrow keys and Enter, or the mouse). The number, name and ECTS fill in from the course catalogue the extension already includes. Course numbers that start with letters (KU, MA, LY) are included.

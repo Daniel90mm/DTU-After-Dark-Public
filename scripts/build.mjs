@@ -75,6 +75,7 @@ const sourceFiles = [
     'exchange-permission.js',
     'course-map-data.json',
     'exam-stats-data.json',
+    'grade-data.json',
     'literature-data.json',
     'darkmode.kurser-widgets.js',
     'darkmode.library.js',

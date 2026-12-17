@@ -29,6 +29,9 @@ test('finds five-digit and letter course codes in prose, in order', () => {
     assert.deepEqual(codes('See 02451 and 01017 before the exam'), ['02451', '01017']);
     assert.deepEqual(codes('Prerequisites: 01017/01019, or 41B02'), ['01017', '01019', '41B02']);
     assert.deepEqual(codes('Already linked: (02451).'), ['02451']);
+    // Letter-first codes are kurser courses too (KU002, MA100, LY300; Daniel, 2026-12-17).
+    assert.deepEqual(codes('Take KU002 with MA100 or LY300'), ['KU002', 'MA100', 'LY300']);
+    assert.deepEqual(codes('Model AB1234 and ku002'), []);
     const text = 'Take 02451 next.';
     for (const m of plain(api.getSmartCourseMatches(text))) assert.equal(text.slice(m.start, m.end), m.code);
 });
@@ -52,6 +55,7 @@ test('only codes in the bundled catalogue are linked', () => {
     const catalogue = { '02451': 'Introduction to Machine Learning', '41B02': 'Industrial Fires' };
     const known = plain(api.getKnownSmartCourseMatches('Take 02451 or pay 25000 kr for 99999 seats, not 2800', catalogue)).map((m) => m.code);
     assert.deepEqual(known, ['02451']);
+    assert.deepEqual(plain(api.getKnownSmartCourseMatches('KU002 or AB123', { KU002: 'Human Biology' })).map((m) => m.code), ['KU002']);
     assert.deepEqual(plain(api.getKnownSmartCourseMatches('Take 02451', null)), []);
     assert.deepEqual(plain(api.getKnownSmartCourseMatches('Take 02451', {})), []);
 });

@@ -638,6 +638,7 @@
         if (!isbn && (!queryText || queryText.length < 4)) return null;
 
         if (!book && !isbn) return null;
+        if (book && isNotABookTitle(book.title)) return null;
         if (book) {
             title = book.title;
             author = book.author;
@@ -652,6 +653,22 @@
             queryText: queryText,
             display: book ? book.title + (book.author ? ', ' + book.author : '') : line
         };
+    }
+
+    // Labels and course material that kurser pages list among the books but that no library holds
+    // ("Set of notes", "Custom compendium provided", "Manual for courses ..."), and a place name read as a title
+    // ("New York, Harris"). Found by comparing this parser with the semester dataset on 809 courses (2026-12-17).
+    var NOT_A_BOOK_TITLE = new RegExp('^(?:' + [
+        'in addition', 'primary text', 'see danish', 'the internet', 'an introduction', 'complementary science',
+        'set of (?:lecture )?notes', '(?:lecture )?notes(?: provided)?', '(?:lecture )?slides(?: provided)?',
+        '(?:custom|course)(?: [a-z]+)? compendium(?: provided)?', '(?:course )?materials? provided',
+        'pre-?recorded videos', 'provided after admission', 'software manuals?', '(?:exercise )?manuals? provided',
+        '(?:manuals?|guidelines?) for\\b.*',
+        'new york', 'boca raton', 'london', 'hoboken', 'heidelberg', 'berlin', 'amsterdam', 'copenhagen', 'københavn'
+    ].join('|') + ')[\\s.:]*$', 'i');
+
+    function isNotABookTitle(title) {
+        return NOT_A_BOOK_TITLE.test(String(title || '').trim());
     }
 
     // Key of one literature section's text: its letters and digits, lowercased, then the length and an

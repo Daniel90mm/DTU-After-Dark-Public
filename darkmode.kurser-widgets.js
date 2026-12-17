@@ -176,6 +176,9 @@
         '.dtu-cw-title{font-size:15px;font-weight:700;color:var(--dtu-cw-ink)!important}',
         '.dtu-cw-meta{font-size:13px;color:var(--dtu-cw-muted)!important;text-align:right;min-width:0}',
         '.dtu-cw-status{font-size:13px;color:var(--dtu-cw-muted)!important;line-height:1.45}',
+        'ul.dtu-cw-saved{margin:8px 0 6px;padding-left:18px;font-size:14px;line-height:1.6}',
+        '.dtu-cw-saved{color:var(--dtu-cw-ink)!important}',
+        'a.dtu-cw-saved-link{display:inline-block;margin-top:6px;font-size:13px;color:var(--dtu-cw-ink)!important;text-decoration:underline!important}',
         // Skeleton lines take the height of the part they stand for, so the real column
         // replaces them without moving the page (layout shift, 2026-12-02): block gap as the
         // column gap, chips 48px + border, hero = .dtu-cw-big, chart = .dtu-cw-chart,
@@ -450,6 +453,7 @@
             var wrap = makeEl('div', 'dtu-cw-bar-wrap');
             wrap.appendChild(makeEl('span', 'dtu-cw-count', String(n)));
             var bar = makeEl('div', 'dtu-cw-bar');
+            bar.setAttribute('data-dtu-chart-mark', '');
             bar.style.height = (n ? Math.max(5, Math.round(n / (top || 1) * 104)) : 0) + 'px';
             if (GRADE_VALUE[g] <= 0) bar.setAttribute('data-fail', '1');
             bar.title = (g === '-3' ? '−3' : g) + ': ' + plural(n, 'student', 'students');
@@ -480,11 +484,13 @@
         bar.setAttribute('role', 'img');
         bar.setAttribute('aria-label', passedN + ' passed, ' + failedN + ' failed');
         var p = makeEl('span');
+        p.setAttribute('data-dtu-chart-mark', '');
         p.style.width = (total ? passedN / total * 100 : 0) + '%';
         bar.appendChild(p);
         if (failedN > 0) {
             var f = makeEl('span');
             f.setAttribute('data-fail', '1');
+            f.setAttribute('data-dtu-chart-mark', '');
             f.style.width = (failedN / total * 100) + '%';
             bar.appendChild(f);
         }
@@ -604,12 +610,60 @@
         refreshCourseWidgetsLayout();
     }
 
-    function renderGradeStatsUnavailable(container) {
+    function renderGradeStatsUnavailable(container, error, courseCode, saved) {
         prepareCourseWidgetColumn(container);
         container.setAttribute('data-dtu-cw-state', 'error');
         container.appendChild(makeColumnHead('Grades'));
-        container.appendChild(makeEl('div', 'dtu-cw-status', 'Grades unavailable. Retrying automatically.'));
+        var why = error === 'human_check'
+            ? 'DTU\'s grade site now asks visitors to confirm they are human, so the grade distribution cannot load here.'
+            : 'Grades unavailable. Retrying automatically.';
+        container.appendChild(makeEl('div', 'dtu-cw-status', why));
+        var rows = savedExamRows(saved, courseCode);
+        if (rows.length) {
+            var list = makeEl('ul', 'dtu-cw-saved');
+            rows.forEach(function (r) { list.appendChild(makeEl('li', null, r)); });
+            container.appendChild(list);
+            var built = saved.generatedAt ? new Date(saved.generatedAt) : null;
+            var when = built && !isNaN(built) ? built.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+            container.appendChild(makeEl('div', 'dtu-cw-status', 'From DTU\'s grade statistics' + (when ? ', copied ' + when : '') + '.'));
+        }
+        if (rows.length) {
+            var link = makeEl('a', 'dtu-cw-saved-link', 'See the grade distribution on karakterer.dtu.dk');
+            link.href = 'https://karakterer.dtu.dk/Histogram/1/' + encodeURIComponent(courseCode) + '/' + savedNewestTerm(saved, courseCode);
+            link.target = '_blank';
+            link.rel = 'noopener';
+            container.appendChild(link);
+        }
         refreshCourseWidgetsLayout();
+    }
+
+    // The shipped exam data (exam-stats-data.json): per term [signed up, attended, passed, average].
+    // Newest first, terms where DTU published a result, at most 4. Facts only.
+    function savedExamRows(saved, courseCode) {
+        var own = saved && saved.courses && saved.courses[courseCode];
+        if (!own) return [];
+        var stats = globalThis.DTUAfterDarkKurserExamStats;
+        // A sitting under a third the size of the biggest is usually a re-exam (as pickMainGradeIteration in
+        // background.grades.js): left out, so the list shows the main exams.
+        var biggest = Object.keys(own).reduce(function (m, t) { return Math.max(m, own[t][1] || 0); }, 0);
+        return Object.keys(own).filter(function (t) { return own[t][2] != null && (own[t][1] || 0) >= biggest / 3; })
+            .sort(function (a, b) { return stats.termOrder(b) - stats.termOrder(a); })
+            .slice(0, 4)
+            .map(function (t) {
+                var v = own[t];
+                var pct = v[1] ? Math.round(v[2] / v[1] * 100) : null;
+                return stats.termName(t).replace('-', ' ') + ': ' + v[2] + ' of ' + v[1] + ' passed'
+                    + (pct != null ? ' (' + pct + '%)' : '') + (v[3] != null ? ', average ' + v[3] : '');
+            });
+    }
+
+    function savedNewestTerm(saved, courseCode) {
+        var own = saved.courses[courseCode];
+        var stats = globalThis.DTUAfterDarkKurserExamStats;
+        var biggest = Object.keys(own).reduce(function (m, k) { return Math.max(m, own[k][1] || 0); }, 0);
+        var t = Object.keys(own).filter(function (k) { return own[k][2] != null && (own[k][1] || 0) >= biggest / 3; })
+            .sort(function (a, b) { return stats.termOrder(b) - stats.termOrder(a); })[0];
+        return t ? stats.termName(t) : '';
     }
 
     // --- Shared grid ---
@@ -707,7 +761,16 @@
                 return;
             }
             if (!response || (!response.ok && response.error !== 'no_data')) {
-                renderGradeStatsUnavailable(container);
+                var failed = container;
+                var failedError = response && response.error;
+                renderGradeStatsUnavailable(failed, failedError, courseCode, null);
+                // Then the figures the extension ships, when it has them for this course.
+                var stats = globalThis.DTUAfterDarkKurserExamStats;
+                if (stats && typeof stats.loadExamStatsData === 'function') stats.loadExamStatsData().then(function (saved) {
+                    if (failed.isConnected && failed.getAttribute('data-dtu-cw-state') === 'error' && savedExamRows(saved, courseCode).length) {
+                        renderGradeStatsUnavailable(failed, failedError, courseCode, saved);
+                    }
+                }, function () { /* no shipped figures: the plain note stays */ });
                 container.setAttribute('data-dtu-grade-stats-nexttry', String(Date.now() + 600000));
                 _gradeStatsRequested = false;
                 if (_gradeStatsRetryTimer) clearTimeout(_gradeStatsRetryTimer);

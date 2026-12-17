@@ -39,7 +39,7 @@ const missing = [];
 const dropped = [];
 let books = 0;
 for (const c of corpus) {
-    if (!/^[0-9]{2}[0-9A-Z]{3}$/.test(c.code)) throw new Error('corpus has a malformed course code: ' + c.code);
+    if (!/^[0-9A-Z]{2}[0-9A-Z]{3}$/.test(c.code)) throw new Error('corpus has a malformed course code: ' + c.code);
     const sections = c.sections || [];
     if (!sections.length) continue;
     // The bar keys each section on its own; one entry per course holds only one.
@@ -57,6 +57,9 @@ for (const c of corpus) {
         const long = words(title).filter((x) => x.length > 2);
         const cover = long.length ? long.filter((x) => textWords.has(x)).length / long.length : 0;
         if (!title || (!textSquash.includes(squash(title)) && cover < 0.6)) { dropped.push(c.code + ' title: ' + title); continue; }
+        // A course's own manual or rules (Manual for courses 26002..., Guidelines for avoiding plagiarism) is not
+        // in the library: FindIt and Google Books find nothing, so it gets no bar (review 2026-12-17).
+        if (/^(?:manual|guidelines?) for\b/i.test(title)) { dropped.push(c.code + ' not a book: ' + title); continue; }
         if (seen.has(title.toLowerCase())) continue;
         seen.add(title.toLowerCase());
         let surname = String(w.surname || '').trim();

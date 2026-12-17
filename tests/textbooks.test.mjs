@@ -207,6 +207,16 @@ test('real literature lines search as title plus first author surname', () => {
     }
 });
 
+test('labels, course material and place names found on kurser pages are not books', () => {
+    // Each was shown as a book bar by the page parser before 2026-12-17 (compared with the semester dataset).
+    for (const line of ['Set of notes', 'Custom compendium provided', 'See Danish', 'Pre-recorded videos', 'Software manuals',
+        'Manual for courses 26002 / 26003 / 26004 /26474, Petersen', 'The Internet', 'Material provided', 'In addition']) {
+        assert.equal(api.parseKurserCitationLine(line), null, line);
+    }
+    // A real book still is one.
+    assert.ok(api.parseKurserCitationLine('Bishop, Pattern Recognition and Machine Learning. Springer, 2006.'));
+});
+
 test('generic material and editor fragments are not listed as books', () => {
     for (const line of ['Compendia, scientific papers and hand-outs', 'Holah, J.', '1. Open source book:', 'Basic literature in sustainability']) {
         assert.equal(api.parseKurserCitationLine(line), null, line);

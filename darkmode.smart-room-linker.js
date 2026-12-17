@@ -812,9 +812,10 @@
     }
 
     // DTU course codes as the rest of the extension reads them: two digits,
-    // then three digits or capitals (02451, 41B02). Capitals only, so words
-    // such as "10min" are not course codes.
-    var SMART_COURSE_CODE_SOURCE = '\\d{2}[0-9A-Z]{3}';
+    // then three digits or capitals (02451, 41B02), or two capitals and three
+    // digits (KU002, MA100, LY300: kurser lists these too). Capitals only, so
+    // words such as "10min" are not course codes; only catalogue codes link.
+    var SMART_COURSE_CODE_SOURCE = '\\d{2}[0-9A-Z]{3}|[A-Z]{2}\\d{3}';
 
     function hasSmartCourseCandidate(text) {
         var re = new RegExp('\\b(?:' + SMART_COURSE_CODE_SOURCE + ')\\b');

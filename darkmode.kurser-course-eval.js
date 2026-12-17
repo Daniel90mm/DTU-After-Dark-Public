@@ -213,29 +213,27 @@
         // year. Older-year pages therefore read the current one.
         var infoUrl = window.location.origin + '/course/' + encodeURIComponent(courseCode) + '/info';
 
-        var infoFetchCreds = 'omit';
-        try {
-            infoFetchCreds = String(container.getAttribute('data-dtu-course-eval-info-cred') || 'omit');
-        } catch (e) {
-            infoFetchCreds = 'omit';
-        }
-
-        if (infoFetchCreds !== 'omit' && document.readyState !== 'complete') {
-            status.textContent = 'Waiting for page to finish loading...';
-            scheduleCourseEvalRetry(900, true);
-            return;
-        }
-
-        var infoFetchOpts = { credentials: infoFetchCreds, cache: 'no-store' };
-        try { infoFetchOpts.headers = { 'Accept': 'text/html' }; } catch (e) { }
-
-        fetch(infoUrl, infoFetchOpts)
-            .then(function (res) {
-                if (!res.ok) throw new Error('info_http_' + res.status);
-                return res.text();
-            })
+        var humanCheck = false;
+        // The Information tab through the background's 24 h course page cache (with the student's kurser
+        // cookies), shared with the exam schedule's workload reader: before 2026-12-17 every visit asked kurser.
+        new Promise(function (resolve, reject) {
+            sendRuntimeMessage({ type: 'dtu-course-page', code: courseCode, info: true }, function (res) {
+                // Since 2026-12-17 kurser.dtu.dk can answer with its "Verify you are human" page (/_verify/),
+                // seen on VPN addresses. That page lists no evaluations: never read it as "none listed".
+                if (res && res.error === 'human_check') { humanCheck = true; resolve(''); return; }
+                if (!res || !res.ok) { reject(new Error('info_' + (res && res.error || 'no_reply'))); return; }
+                resolve(res.html || '');
+            });
+        })
             .then(function (infoHtml) {
                 if (!isCurrentEvaluationRequest()) return;
+                if (humanCheck) {
+                    status = renderCourseEvalShell(container, 'kurser.dtu.dk now asks visitors to confirm they are human, so the evaluation cannot load here.');
+                    var link = getLayout().makeEl('a', 'dtu-cw-saved-link', 'See the evaluations on the course\'s Information tab');
+                    link.href = infoUrl;
+                    container.appendChild(link);
+                    return;
+                }
                 function normalizeEvalHref(href) {
                     href = String(href || '').trim();
                     if (!href) return null;
@@ -321,23 +319,9 @@
                 }
 
                 if (!bestEval) {
-                    var htmlLen = infoHtml ? infoHtml.length : 0;
-                    var looksSuspicious = htmlLen < 1500;
-
-                    if (infoFetchCreds === 'omit' && looksSuspicious && !container.getAttribute('data-dtu-course-eval-cookie-tried')) {
-                        container.setAttribute('data-dtu-course-eval-cookie-tried', '1');
-                        container.setAttribute('data-dtu-course-eval-info-cred', 'same-origin');
-                        status.textContent = 'Loading evaluation data...';
-                        console.log('[DTU After Dark] Course eval: /info response looked suspicious (len:', htmlLen, ') - retrying with cookies after load for', courseCode);
-                        scheduleCourseEvalRetry(document.readyState === 'complete' ? 1600 : 2600, true);
-                        return;
-                    }
-
-                    status = looksSuspicious
-                        ? renderCourseEvalShell(container, 'Evaluation data unavailable. Retrying in 10 minutes.')
-                        : renderCourseEvalEmpty(container);
-                    console.log('[DTU After Dark] Course eval: no eval links found in /info page for', courseCode, '(html length:', htmlLen, ', creds:', infoFetchCreds, ')');
-                    if (looksSuspicious) scheduleCourseEvalRetry(8000);
+                    // The background only hands over a real Information tab (isKurserCoursePage), so no links
+                    // there means kurser lists no evaluation.
+                    status = renderCourseEvalEmpty(container);
                     return;
                 }
 

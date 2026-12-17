@@ -281,6 +281,9 @@
         const url = `https://karakterer.dtu.dk/Histogram/1/${encodeURIComponent(codeVariant)}/${semester}`;
         const res = await fetchWithTimeLimit(url, { cache: 'no-store', credentials: 'omit' });
         if (res && res.status === 404) return null;
+        // Since 2026-12-17 karakterer.dtu.dk answers scripts with a "Verify you are human" page (/_verify/).
+        // Stop at the first one: walking older terms would only ask the check again.
+        if (res && /\/_verify\//.test(res.url || '')) throw new Error('human_check');
         if (!res || !res.ok) throw new Error('grade_http_' + (res ? res.status : 'unknown'));
         return await res.text();
     }
@@ -361,7 +364,66 @@
 
         return { ok: false, error: sawUnreadable ? 'parse_failed' : 'no_data' };
     }
+    // grade-data.json (scripts/build-grade-data.mjs): every grade distribution on karakterer.dtu.dk when it was
+    // saved, parsed as above. Terms it settles are never asked for again; only an exam whose results could have
+    // come out after the save goes to karakterer (one page a day per course, cached). Before (2026-12-17) each course page
+    // asked karakterer for 4 or more pages.
+    let bundledGradesPromise = null;
+    function loadBundledGrades() {
+        if (!bundledGradesPromise) {
+            let url = null;
+            try {
+                const rt = (typeof browser !== 'undefined') ? browser : chrome;
+                url = rt.runtime.getURL('grade-data.json');
+            } catch (e) { url = null; }
+            if (!url) return Promise.resolve(null);
+            bundledGradesPromise = fetchWithTimeLimit(url, {})
+                .then(res => res.ok ? res.json() : null)
+                .then(data => {
+                    if (!data || !data.courses) return null;
+                    return { courses: data.courses, savedAt: Date.parse(data.generatedAt) || 0 };
+                })
+                .catch(() => null);
+        }
+        return bundledGradesPromise;
+    }
+
+    async function fetchGradeIterations(courseCode, semesterCandidates, maxIterations) {
+        const bundle = await loadBundledGrades();
+        const own = bundle && getCourseCodeVariants(courseCode).map(v => bundle.courses[v] && { v, terms: bundle.courses[v] }).find(Boolean);
+        if (!own) return fetchLatestIterations(courseCode, semesterCandidates, maxIterations);
+        const wanted = (typeof maxIterations === 'number' && maxIterations > 0) ? maxIterations : 4;
+        const candidates = Array.isArray(semesterCandidates)
+            ? semesterCandidates.filter(s => /^(?:Winter|Summer)-\d{4}$/.test(String(s)))
+            : [];
+        const iterations = [];
+        // Terms whose results may have come out after the bundle was saved (results of a December exam are out by
+        // March, of a May exam by September), newest first: the only requests left.
+        const settledAt = sem => {
+            const year = Number(sem.slice(-4));
+            return /^Winter/.test(sem) ? Date.UTC(year + 1, 2, 1) : Date.UTC(year, 8, 1);
+        };
+        const newer = candidates.filter(s => !own.terms[s] && settledAt(s) > bundle.savedAt)
+            .sort((a, b) => gradePeriodSortKey(b) - gradePeriodSortKey(a));
+        for (const sem of newer) {
+            if (iterations.length >= wanted) break;
+            // A failed read of a newer term (karakterer's human check, a timeout) still shows the shipped terms.
+            let html = null;
+            try { html = await fetchGradePage(own.v, sem); } catch (e) { break; }
+            const data = parseGradeDistribution(html);
+            if (data && data !== GRADE_PAGE_UNREADABLE) iterations.push({ semester: sem, data, courseId: own.v });
+        }
+        Object.keys(own.terms).sort((a, b) => gradePeriodSortKey(b) - gradePeriodSortKey(a)).forEach(sem => {
+            if (iterations.length < wanted) iterations.push({ semester: sem, data: own.terms[sem], courseId: own.v, bundled: true });
+        });
+        if (!iterations.length) return { ok: false, error: 'no_data' };
+        const mainIndex = pickMainGradeIteration(iterations);
+        return { ok: true, iterations, mainIndex, semester: iterations[mainIndex].semester, data: iterations[mainIndex].data };
+    }
+
     globalThis.DTUAfterDarkGrades = {
-        fetchLatestIterations
+        fetchLatestIterations,
+        fetchGradeIterations,
+        parseGradeDistribution
     };
 })();

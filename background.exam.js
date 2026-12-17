@@ -13,6 +13,8 @@
     async function fetchPage(url, credentials) {
         try {
             const res = await fetchWithTimeLimit(url, { cache: 'no-store', credentials, redirect: 'follow' });
+            // kurser's "Verify you are human" page (2026-12-17, VPN addresses): its own error, never cached.
+            if (/\/_verify\//.test(res.url || '')) return { ok: false, error: 'human_check' };
             if (!res.ok) return { ok: false, error: 'http_' + res.status };
             return { ok: true, html: await res.text(), fetchedAt: Date.now() };
         } catch (e) {

@@ -36,7 +36,7 @@ globalThis.DTUAfterDarkBackground = true;
     const CACHE_PREFIX_LIB_EVENTS = DTUAfterDarkCache.CACHE_PREFIX_LIB_EVENTS;
     const CACHE_PREFIX_LIB_NEWS = DTUAfterDarkCache.CACHE_PREFIX_LIB_NEWS;
     const CACHE_PREFIX_LIB_CROWD = DTUAfterDarkCache.CACHE_PREFIX_LIB_CROWD;
-    const fetchLatestIterations = DTUAfterDarkGrades.fetchLatestIterations;
+    const fetchGradeIterations = DTUAfterDarkGrades.fetchGradeIterations;
     const fetchFinditAvailability = DTUAfterDarkFindit.fetchFinditAvailability;
     const fetchStudentDeadlines = DTUAfterDarkDeadlines.fetchStudentDeadlines;
     const fetchPageCached = DTUAfterDarkExam.fetchPageCached;
@@ -123,9 +123,10 @@ globalThis.DTUAfterDarkBackground = true;
                     // Cache "no exams yet" too: a new course otherwise costs
                     // two dozen 404s on every visit to its page.
                     cacheResult: result => !!(result && (result.ok || result.error === 'no_data')),
-                    load: () => fetchLatestIterations(courseCode, message.semesters, 4),
+                    load: () => fetchGradeIterations(courseCode, message.semesters, 4),
                     sendResponse,
-                    errorResponse: { ok: false, error: 'fetch_failed' }
+                    // karakterer's "Verify you are human" page (2026-12-17) gets its own error: the widget says so.
+                    errorResponse: err => ({ ok: false, error: err && err.message === 'human_check' ? 'human_check' : 'fetch_failed' })
                 });
                 return true;
             }
@@ -183,7 +184,9 @@ globalThis.DTUAfterDarkBackground = true;
                     sendResponse({ ok: false, error: 'invalid_volume' });
                     return;
                 }
-                const path = (volume ? volume + '/' : '') + code;
+                // info: the course's Information tab (/course/CODE/info, current catalogue only), shared
+                // 24 h with the workload reader, so the evaluation box no longer asks kurser on every visit.
+                const path = (volume ? volume + '/' : '') + code + (message.info === true && !volume ? '/info' : '');
                 fetchCoursePageCached(CACHE_PREFIX_COURSE_PAGE, COURSE_PAGE_CACHE_TTL_MS, path).then(sendResponse);
                 return true;
             }

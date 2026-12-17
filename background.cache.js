@@ -131,8 +131,8 @@
                     if (cacheResult(result)) storageCacheSet(options.prefix, id, result);
                     options.sendResponse(result);
                 })
-                .catch(() => options.sendResponse(
-                    (typeof errorResponse === 'function') ? errorResponse() : errorResponse
+                .catch(err => options.sendResponse(
+                    (typeof errorResponse === 'function') ? errorResponse(err) : errorResponse
                 ));
         });
     }

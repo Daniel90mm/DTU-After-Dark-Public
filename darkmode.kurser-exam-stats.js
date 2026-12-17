@@ -73,6 +73,8 @@
     try {
         globalThis.DTUAfterDarkKurserExamStats = {
             loadExamStatsData: loadExamStatsData,
+            termOrder: termOrder,
+            termName: termName,
             gradeStatsSemesters: gradeStatsSemesters
         };
     } catch (eExamStats) { }

@@ -314,3 +314,11 @@ test('no prerequisite field found gives no live entry, so the bundled data is ke
     const counts = api.courseMapCounts(data, api.buildFollowerIndex(data), '34064', api.entryFromFields(null, null));
     assert.equal(counts.before, 4);
 });
+
+test('sitemap codes keep letter-first courses and refuse an entry the pattern would skip', () => {
+    const base = Array.from({ length: 520 }, (_, i) => '<loc>https://kurser.dtu.dk/course/' + String(10000 + i) + '</loc>').join('');
+    const codes = crawler.sitemapCourseCodes(base + '<loc>https://kurser.dtu.dk/course/KU002</loc><loc>https://kurser.dtu.dk/course/41B02</loc>');
+    assert.ok(codes.includes('KU002') && codes.includes('41B02'));
+    assert.throws(() => crawler.sitemapCourseCodes(base + '<loc>https://kurser.dtu.dk/course/AB12C3</loc>'), /skips: AB12C3/);
+    assert.throws(() => crawler.sitemapCourseCodes('<loc>https://kurser.dtu.dk/course/02110</loc>'), /only 1 courses/);
+});

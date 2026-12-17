@@ -5,7 +5,8 @@
 // Deliberately slow: each worker reads one page every 1.5 s (at most 4 workers,
 // about 2.7 pages a second, roughly 2.5 hours for the catalogue), and it backs off on errors.
 //
-//   node scripts/crawl-exam-stats.mjs [--out exam-stats-data.json] [--since 2021] [--delay 1500] [--workers 4] [--codes 02110,01017] [--limit N]
+//   node scripts/crawl-exam-stats.mjs [--out exam-stats-data.json] [--since 2021] [--delay 1500] [--workers 4] [--codes 02110,01017] [--limit N] [--html-dir DIR]
+//   On the Yoga at DTU: CRAWL_SOCKS=socks5h://127.0.0.1:1081 (the route that skips the VPN; see fetchPage).
 //
 // Per course: it tries the newest terms until one page answers, reads the page's
 // "Andre versioner" list of terms that have data, and fetches those from --since on.
@@ -16,6 +17,7 @@
 // passed and average are null when DTU does not publish them (3 or fewer sat the
 // exam; average is also null for pass/fail courses).
 import fs from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const BASE = 'https://karakterer.dtu.dk';
@@ -86,6 +88,7 @@ function parseArgs(argv) {
         else if (k === '--workers') { args.workers = Math.max(1, Math.min(4, Number(v))); i++; }
         else if (k === '--codes') { args.codes = v.split(','); i++; }
         else if (k === '--limit') { args.limit = Number(v); i++; }
+        else if (k === '--html-dir') { args.htmlDir = v; i++; }
         else throw new Error('Unknown argument ' + k);
     }
     return args;
@@ -93,13 +96,51 @@ function parseArgs(argv) {
 
 let failedInRow = 0;
 
+// --html-dir DIR keeps every page as DIR/CODE/TERM.html (an empty file for a 404), so the full grade
+// distributions can be rebuilt later without asking karakterer again; a rerun reads saved pages from disk.
+let HTML_DIR = null;
+function htmlPath(url) {
+    const m = HTML_DIR && /\/Histogram\/1\/([^/]+)\/([^/?]+)$/.exec(url);
+    return m ? path.join(HTML_DIR, m[1], m[2] + '.html') : null;
+}
+function savePage(file, html) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file + '.tmp', html);
+    fs.renameSync(file + '.tmp', file);
+}
+
 // Returns the page HTML, or null for a page that does not exist. Throws after
 // MAX_FAILED_IN_ROW failed requests in a row, so a blocked or down site stops the run.
+// CRAWL_SOCKS=socks5h://127.0.0.1:1081 sends the requests through a SOCKS proxy with curl (Node's fetch has
+// no SOCKS): on the Yoga that is direct-proxy, the route that skips the VPN. Since 2026-12-17 karakterer shows
+// a "Verify you are human" page to VPN addresses and not to DTU's network; this never tries to pass the check.
+async function fetchPage(url) {
+    if (!process.env.CRAWL_SOCKS) return fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+    const { execFile } = await import('node:child_process');
+    const out = await new Promise((resolve, reject) => execFile('curl', ['-sS', '-L', '--max-time', '60', '-x', process.env.CRAWL_SOCKS,
+        '-A', USER_AGENT, '-w', '\n%{http_code} %{url_effective}', url], { maxBuffer: 32 * 1024 * 1024 }, (e, so) => (e ? reject(e) : resolve(so))));
+    const cut = out.lastIndexOf('\n');
+    const [status, finalUrl] = out.slice(cut + 1).split(' ');
+    const body = out.slice(0, cut);
+    return { status: Number(status), ok: status.startsWith('2'), url: finalUrl, text: async () => body };
+}
+
 async function get(url, delay) {
+    const saved = htmlPath(url);
+    if (saved && fs.existsSync(saved)) return fs.readFileSync(saved, 'utf8') || null;
     for (let attempt = 0; ; attempt++) {
         await sleep(delay);
         try {
-            const res = await fetch(url, { headers: { 'User-Agent': USER_AGENT } });
+            const res = await fetchPage(url);
+            // The human check answers 200 with its own page: never read it as "no exam".
+            if (/\/_verify\//.test(res.url || '')) throw new Error('human check page (/_verify/)');
+            if (res.status === 404) { failedInRow = 0; if (saved) savePage(saved, ''); return null; }
+            if (res.ok) {
+                failedInRow = 0;
+                const html = await res.text();
+                if (saved) savePage(saved, html);
+                return html;
+            }
             if (res.status === 404) { failedInRow = 0; return null; }
             if (res.ok) {
                 failedInRow = 0;
@@ -143,6 +184,7 @@ async function crawlCourse(code, since, delay) {
 
 async function main() {
     const args = parseArgs(process.argv.slice(2));
+    HTML_DIR = args.htmlDir || null;
     const codes = args.codes || Object.entries(JSON.parse(fs.readFileSync('course-map-data.json', 'utf8')).courses)
         .filter(([, c]) => !c.y)
         .map(([code]) => code)

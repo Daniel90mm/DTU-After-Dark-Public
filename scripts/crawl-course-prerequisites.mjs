@@ -86,6 +86,16 @@ export function parseEcts(text) {
     return text && Number.isFinite(n) && n > 0 ? n : null;
 }
 
+// Every course the sitemap lists, refusing to drop one: a code pattern that missed KU002 and 37 others
+// once went unnoticed (found 2026-12-17), so a sitemap entry the pattern skips is an error, not a quiet loss.
+export function sitemapCourseCodes(text) {
+    const all = [...new Set([...String(text).matchAll(/\/course\/([^<"/\s]+)</g)].map((m) => m[1].toUpperCase()))];
+    const skipped = all.filter((c) => !/^[0-9A-Z]{2}[0-9A-Z]{3}$/.test(c));
+    if (skipped.length) throw new Error('sitemap has course entries the code pattern skips: ' + skipped.slice(0, 10).join(' '));
+    if (all.length < 500) throw new Error('sitemap lists only ' + all.length + ' courses; refusing to continue');
+    return all.sort();
+}
+
 export function readCourse(code, html) {
     const h2 = html.match(/<h2[^>]*>([\s\S]*?)<\/h2>/);
     if (!h2) return null;
@@ -155,8 +165,7 @@ async function fetchCourse(code, volume) {
 async function crawlSitemap(out, LIMIT, only) {
     const sitemap = await get(`${BASE}/sitemap.xml`);
     // Not only digits first: KU, LY and MA courses (KU002) are on kurser.dtu.dk too (Daniel, 2026-12-17).
-    const codes = [...new Set([...sitemap.text.matchAll(/\/course\/([0-9A-Z]{2}[0-9A-Z]{3})</gi)].map((m) => m[1].toUpperCase()))];
-    if (codes.length < 500) throw new Error(`sitemap lists only ${codes.length} courses; refusing to continue`);
+    const codes = sitemapCourseCodes(sitemap.text);
     const todo = (only || codes).filter((c) => !out.courses[c] && !out.missing.includes(c)).slice(0, LIMIT);
     console.log(`${codes.length} courses in sitemap, ${todo.length} to fetch, ${DELAY_MS} ms apart`);
     let done = 0;

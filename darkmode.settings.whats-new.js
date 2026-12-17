@@ -7,6 +7,12 @@
 
     // [kind, text]: kind is 'new' (a feature), 'better' (a change to one) or 'fixed'.
     var NOTES = {
+        '9.3.8': [
+            ['better', 'Course numbers like KU002 and MA100 are links to their course page too.'],
+            ['fixed', 'Course pages no longer show a book bar for lab manuals, notes or compendia.'],
+            ['better', 'Grade charts load faster: past exam results now come with the extension.'],
+            ['fixed', 'When a DTU site asks you to verify you are human, Grades and Evaluation say so.']
+        ],
         '9.3.7': [
             ['new', 'Planned grades: type a course number or name, pick it, and the name and ECTS fill in.'],
             ['new', 'Hover the version here to see what changed in each update.']
